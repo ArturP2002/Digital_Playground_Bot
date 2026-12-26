@@ -1,0 +1,388 @@
+/* Neon Clash — арена Дуэли (префикс duel-arena). */
+
+.duel-arena {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 18px 10px 12px;
+  border-radius: 24px;
+  background:
+    radial-gradient(ellipse at 20% 60%, rgba(0, 209, 255, 0.14), transparent 55%),
+    radial-gradient(ellipse at 80% 60%, rgba(255, 77, 206, 0.14), transparent 55%),
+    radial-gradient(ellipse at 50% 70%, rgba(122, 77, 255, 0.2), transparent 72%),
+    linear-gradient(135deg, #101731, #21143f);
+  border: 1px solid rgba(122, 77, 255, 0.45);
+  color: #ffffff;
+  box-shadow:
+    0 18px 42px -16px rgba(122, 77, 255, 0.48),
+    0 0 22px -8px rgba(255, 77, 206, 0.22);
+}
+
+.duel-arena__status {
+  color: #ada8d1;
+  text-align: center;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 1.8px;
+  text-transform: uppercase;
+}
+
+.duel-arena__timer {
+  margin-top: 12px;
+  text-align: center;
+  font-size: 32px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -1px;
+  color: #ffffff;
+  text-shadow: 0 0 18px rgba(122, 77, 255, 0.55);
+}
+
+.duel-arena--intense .duel-arena__timer {
+  color: #ff89e0;
+  animation: duelTimerPulse 0.55s ease-in-out infinite;
+}
+
+.duel-arena__scene {
+  position: relative;
+  width: 100%;
+  height: 250px;
+  margin-top: 8px;
+  isolation: isolate;
+}
+
+.duel-arena__fighter {
+  position: absolute;
+  z-index: 3;
+  bottom: 42px;
+  width: 40%;
+  max-width: 145px;
+  aspect-ratio: 1 / 1;
+  transition:
+    transform 0.6s ease,
+    opacity 0.6s ease,
+    filter 0.6s ease;
+}
+
+.duel-arena__fighter img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+  user-select: none;
+  /* Чёрный фон webp растворяется на тёмной арене */
+  mix-blend-mode: screen;
+  filter: drop-shadow(0 8px 18px rgba(122, 77, 255, 0.35));
+}
+
+.duel-arena__fighter--blue {
+  left: 2%;
+  animation:
+    duelEnterBlue 650ms cubic-bezier(0.22, 1, 0.36, 1) both,
+    duelBlueFloat 3s ease-in-out 650ms infinite;
+}
+
+.duel-arena__fighter--pink {
+  right: 2%;
+  animation:
+    duelEnterPink 650ms cubic-bezier(0.22, 1, 0.36, 1) both,
+    duelPinkFloat 2.8s ease-in-out 650ms infinite;
+}
+
+.duel-arena__glow {
+  position: absolute;
+  z-index: 1;
+  top: 25px;
+  width: 48%;
+  height: 180px;
+  border-radius: 50%;
+  filter: blur(25px);
+  opacity: 0.65;
+  pointer-events: none;
+}
+
+.duel-arena__glow--blue {
+  left: 0;
+  background: radial-gradient(circle, rgba(0, 209, 255, 0.48), transparent 70%);
+}
+
+.duel-arena__glow--pink {
+  right: 0;
+  background: radial-gradient(circle, rgba(255, 77, 206, 0.48), transparent 70%);
+}
+
+.duel-arena__energy {
+  position: absolute;
+  z-index: 2;
+  left: 26%;
+  right: 26%;
+  top: 46%;
+  height: 5px;
+  border-radius: 99px;
+  background: linear-gradient(90deg, #00d1ff, #b68aff, #ff4dce);
+  box-shadow:
+    0 0 12px rgba(122, 77, 255, 0.85),
+    0 0 28px rgba(255, 77, 206, 0.45);
+  animation: duelEnergyPulse 1.4s ease-in-out infinite;
+}
+
+.duel-arena__energy::before,
+.duel-arena__energy::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  transform: translateY(-50%);
+  opacity: 0.85;
+}
+
+.duel-arena__energy::before {
+  left: 18%;
+  background: #00d1ff;
+  box-shadow: 0 0 10px #00d1ff;
+  animation: duelSpark 1.1s ease-in-out infinite;
+}
+
+.duel-arena__energy::after {
+  right: 18%;
+  background: #ff4dce;
+  box-shadow: 0 0 10px #ff4dce;
+  animation: duelSpark 1.1s ease-in-out 0.35s infinite;
+}
+
+.duel-arena__vs {
+  position: absolute;
+  z-index: 5;
+  top: 46%;
+  left: 50%;
+  display: grid;
+  place-items: center;
+  width: 68px;
+  height: 68px;
+  padding: 0 4px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: #1b1739;
+  border: 2px solid #b58cff;
+  box-shadow: 0 0 26px rgba(122, 77, 255, 0.65);
+  color: white;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+  text-align: center;
+  line-height: 1.1;
+}
+
+.duel-arena__vs::before {
+  content: '';
+  position: absolute;
+  inset: -12px;
+  border: 2px dashed rgba(184, 143, 255, 0.65);
+  border-radius: 50%;
+  animation: duelVsSpin 5s linear infinite;
+}
+
+.duel-arena__names {
+  position: absolute;
+  z-index: 6;
+  bottom: 10px;
+  left: 0;
+  right: 0;
+  display: flex;
+  justify-content: space-between;
+  padding: 0 14px;
+  gap: 12px;
+  color: #dfd7ff;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.duel-arena__names span {
+  max-width: 42%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.duel-arena__hint {
+  margin-top: 8px;
+  text-align: center;
+  font-size: 11px;
+  font-weight: 600;
+  color: #a5b0cf;
+  line-height: 1.35;
+}
+
+.duel-arena--intense .duel-arena__energy {
+  animation-duration: 0.45s;
+}
+
+.duel-arena--intense .duel-arena__vs::before {
+  animation-duration: 1.5s;
+}
+
+.duel-arena--intense .duel-arena__glow {
+  opacity: 0.9;
+}
+
+/* Победитель — только после серверного reveal */
+.duel-arena--winner-blue .duel-arena__fighter--pink,
+.duel-arena--winner-pink .duel-arena__fighter--blue {
+  opacity: 0.3;
+  filter: grayscale(0.7);
+}
+
+.duel-arena--winner-blue .duel-arena__fighter--blue,
+.duel-arena--winner-pink .duel-arena__fighter--pink {
+  transform: translateY(-10px) scale(1.08);
+  filter: drop-shadow(0 0 24px rgba(255, 255, 255, 0.35));
+  animation: none;
+}
+
+.duel-arena--winner-blue .duel-arena__fighter--blue img {
+  filter: drop-shadow(0 0 22px rgba(0, 209, 255, 0.7));
+  mix-blend-mode: screen;
+}
+
+.duel-arena--winner-pink .duel-arena__fighter--pink img {
+  filter: drop-shadow(0 0 22px rgba(255, 77, 206, 0.7));
+  mix-blend-mode: screen;
+}
+
+.duel-arena__flash {
+  position: absolute;
+  z-index: 7;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(
+    circle,
+    rgba(255, 255, 255, 0.78),
+    rgba(185, 116, 255, 0.25) 40%,
+    transparent 78%
+  );
+  animation: duelFlash 0.55s ease-out forwards;
+}
+
+@keyframes duelEnterBlue {
+  from {
+    transform: translateX(-48px) translateY(8px);
+    opacity: 0;
+  }
+  to {
+    transform: translateX(0) translateY(0);
+    opacity: 1;
+  }
+}
+
+@keyframes duelEnterPink {
+  from {
+    transform: translateX(48px) translateY(8px);
+    opacity: 0;
+  }
+  to {
+    transform: translateX(0) translateY(0);
+    opacity: 1;
+  }
+}
+
+@keyframes duelBlueFloat {
+  0%,
+  100% {
+    transform: translateY(0) rotate(-2deg);
+  }
+  50% {
+    transform: translateY(-8px) rotate(2deg);
+  }
+}
+
+@keyframes duelPinkFloat {
+  0%,
+  100% {
+    transform: translateY(-5px) rotate(2deg);
+  }
+  50% {
+    transform: translateY(4px) rotate(-2deg);
+  }
+}
+
+@keyframes duelEnergyPulse {
+  0%,
+  100% {
+    opacity: 0.6;
+    transform: scaleX(0.85);
+  }
+  50% {
+    opacity: 1;
+    transform: scaleX(1.12);
+  }
+}
+
+@keyframes duelSpark {
+  0%,
+  100% {
+    opacity: 0.35;
+    transform: translateY(-50%) scale(0.7);
+  }
+  50% {
+    opacity: 1;
+    transform: translateY(-50%) scale(1.25);
+  }
+}
+
+@keyframes duelTimerPulse {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.08);
+  }
+}
+
+@keyframes duelVsSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes duelFlash {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@media (max-width: 375px) {
+  .duel-arena__scene {
+    height: 220px;
+  }
+
+  .duel-arena__fighter {
+    width: 39%;
+    max-width: 125px;
+  }
+
+  .duel-arena__timer {
+    font-size: 28px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .duel-arena *,
+  .duel-arena *::before,
+  .duel-arena *::after {
+    animation: none !important;
+  }
+
+  .duel-arena__fighter--blue,
+  .duel-arena__fighter--pink {
+    opacity: 1;
+    transform: none;
+  }
+}

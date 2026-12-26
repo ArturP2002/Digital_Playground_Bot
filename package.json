@@ -1,0 +1,23 @@
+{
+  "name": "digital-playground-monorepo",
+  "version": "0.1.0",
+  "private": true,
+  "workspaces": [
+    "apps/*"
+  ],
+  "scripts": {
+    "dev:mini-app": "npm --workspace=@digital-playground/mini-app run dev",
+    "dev:bot": "npm --workspace=@digital-playground/bot run dev",
+    "dev:backend": "npm --workspace=@digital-playground/backend run dev",
+    "dev:admin": "npm --workspace=@digital-playground/admin run dev",
+    "infra:up": "docker compose up -d",
+    "db:migrate": "npm --workspace=@digital-playground/backend run db:migrate",
+    "build": "npm run build --workspaces --if-present",
+    "build:mini-app": "npm --workspace=@digital-playground/mini-app run build",
+    "build:bot": "npm --workspace=@digital-playground/bot run build",
+    "build:backend": "npm --workspace=@digital-playground/backend run build",
+    "build:admin": "npm --workspace=@digital-playground/admin run build",
+    "test": "npm --workspace=@digital-playground/backend run test",
+    "test:e2e:live": "npm --workspace=@digital-playground/backend run test:e2e:live"
+  }
+}

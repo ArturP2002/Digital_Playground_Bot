@@ -1,0 +1,189 @@
+/* Анимация полёта Ракеты (префикс rocket-flight — не пересекается с game-card--rocket). */
+
+.rocket-flight {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+  isolation: isolate;
+  box-sizing: border-box;
+  padding: 16px 12px 12px;
+  border-radius: 24px;
+  color: #f7f5ff;
+  background:
+    radial-gradient(ellipse at 72% 28%, rgba(0, 209, 255, 0.16), transparent 52%),
+    radial-gradient(ellipse at 30% 70%, rgba(98, 56, 184, 0.28), transparent 58%),
+    linear-gradient(145deg, #101a38, #171434 55%, #231444);
+  border: 1px solid rgba(135, 80, 255, 0.42);
+  box-shadow:
+    0 18px 42px -16px rgba(122, 77, 255, 0.45),
+    0 0 20px -8px rgba(0, 209, 255, 0.22);
+}
+
+.rocket-flight__header,
+.rocket-flight__footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+
+.rocket-flight__header {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 1.2px;
+  color: #9eacd1;
+  text-transform: uppercase;
+}
+
+.rocket-flight__status {
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(122, 77, 255, 0.18);
+  color: #c4abff;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+}
+
+.rocket-flight__status.is-live {
+  color: #76f5c4;
+  background: rgba(39, 197, 138, 0.13);
+}
+
+.rocket-flight__status.is-live::before {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 5px;
+  border-radius: 50%;
+  background: #76f5c4;
+  box-shadow: 0 0 8px #76f5c4;
+  vertical-align: middle;
+}
+
+.rocket-flight__status.is-cashed {
+  color: #aee1ff;
+  background: rgba(0, 209, 255, 0.14);
+}
+
+.rocket-flight__counter {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin-top: 14px;
+  gap: 6px;
+}
+
+.rocket-flight__counter strong {
+  font-size: clamp(40px, 11vw, 56px);
+  font-weight: 800;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -2px;
+  color: #d9bcff;
+  text-shadow: 0 0 25px rgba(122, 77, 255, 0.55);
+}
+
+.rocket-flight__counter span {
+  color: #a7b2d3;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+  max-width: 280px;
+  line-height: 1.35;
+}
+
+.rocket-flight__chart {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+  margin-top: 4px;
+}
+
+.rocket-flight__footer {
+  justify-content: center;
+  text-align: center;
+  font-size: 11px;
+  font-weight: 600;
+  color: #a5b0cf;
+  margin-top: 4px;
+}
+
+.rocket-flight__sprite {
+  /* Чёрный фон webp растворяется на тёмной сцене */
+  mix-blend-mode: screen;
+  /* Мягкое свечение вокруг уже отрисованного дыма/корпуса */
+  filter:
+    drop-shadow(0 0 8px rgba(0, 209, 255, 0.4))
+    drop-shadow(-6px 4px 14px rgba(122, 77, 255, 0.45));
+}
+
+/* Пульс свечения по дыму ассета (без отдельного огонька) */
+.rocket-flight__sprite--thrust {
+  animation: rocket-sprite-glow 320ms ease-in-out infinite;
+}
+
+@keyframes rocket-sprite-glow {
+  0%,
+  100% {
+    filter:
+      drop-shadow(0 0 7px rgba(0, 209, 255, 0.35))
+      drop-shadow(-8px 5px 12px rgba(122, 77, 255, 0.4))
+      drop-shadow(-10px 8px 18px rgba(255, 140, 75, 0.28));
+  }
+  50% {
+    filter:
+      drop-shadow(0 0 12px rgba(0, 209, 255, 0.55))
+      drop-shadow(-10px 6px 18px rgba(122, 77, 255, 0.55))
+      drop-shadow(-14px 10px 22px rgba(255, 140, 75, 0.42));
+  }
+}
+
+.rocket-explosion {
+  transform-origin: center;
+  animation: rocket-explode 0.55s ease-out forwards;
+}
+
+@keyframes rocket-explode {
+  from {
+    transform: scale(0.2);
+    opacity: 1;
+    stroke-width: 7;
+  }
+  to {
+    transform: scale(2.6);
+    opacity: 0;
+    stroke-width: 1;
+  }
+}
+
+.rocket-flight--crashed .rocket-flight__counter strong {
+  color: #ff789a;
+  text-shadow: 0 0 25px rgba(255, 77, 150, 0.4);
+}
+
+.rocket-flight--cashed-out .rocket-flight__counter strong {
+  color: #7ef0c8;
+  text-shadow: 0 0 22px rgba(36, 229, 181, 0.45);
+}
+
+@media (max-width: 375px) {
+  .rocket-flight {
+    padding: 14px 10px 10px;
+  }
+
+  .rocket-flight__counter {
+    margin-top: 10px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rocket-flight__sprite--thrust,
+  .rocket-explosion {
+    animation: none !important;
+  }
+}

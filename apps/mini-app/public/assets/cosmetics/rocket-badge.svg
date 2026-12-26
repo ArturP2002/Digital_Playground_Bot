@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-label="Значок Ракета">
+  <defs>
+    <linearGradient id="rb-body" x1="0.2" y1="0" x2="0.8" y2="1">
+      <stop offset="0" stop-color="#7AF0FF"/>
+      <stop offset="0.55" stop-color="#7A4DFF"/>
+      <stop offset="1" stop-color="#FF4DCE"/>
+    </linearGradient>
+    <linearGradient id="rb-flame" x1="0.5" y1="0" x2="0.5" y2="1">
+      <stop offset="0" stop-color="#FFE08A"/>
+      <stop offset="1" stop-color="#FF4D7E"/>
+    </linearGradient>
+    <filter id="rb-glow" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="6" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <circle cx="128" cy="128" r="86" fill="none" stroke="url(#rb-body)" stroke-width="12" filter="url(#rb-glow)"/>
+  <path d="M128 42 C158 86 164 124 150 158 L128 148 L106 158 C92 124 98 86 128 42 Z" fill="url(#rb-body)" filter="url(#rb-glow)"/>
+  <circle cx="128" cy="108" r="12" fill="#F8F9FF"/>
+  <path d="M106 158 L96 188 L118 172 Z" fill="#FF6AD8"/>
+  <path d="M150 158 L160 188 L138 172 Z" fill="#7AF0FF"/>
+  <path d="M118 168 C122 196 128 214 128 214 C128 214 134 196 138 168 Z" fill="url(#rb-flame)"/>
+</svg>

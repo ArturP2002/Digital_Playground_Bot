@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-label="SPARK">
+  <defs>
+    <linearGradient id="rim" x1="0.15" y1="0" x2="0.9" y2="1">
+      <stop offset="0" stop-color="#FFF4C2"/>
+      <stop offset="0.45" stop-color="#FFD66B"/>
+      <stop offset="1" stop-color="#FF9D42"/>
+    </linearGradient>
+    <linearGradient id="face" x1="0.1" y1="0" x2="0.95" y2="1">
+      <stop offset="0" stop-color="#7AF0FF"/>
+      <stop offset="0.42" stop-color="#4D8BFF"/>
+      <stop offset="0.74" stop-color="#C45BFF"/>
+      <stop offset="1" stop-color="#FF6AD8"/>
+    </linearGradient>
+    <radialGradient id="shine" cx="0.34" cy="0.28" r="0.7">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.72"/>
+      <stop offset="0.45" stop-color="#FFFFFF" stop-opacity="0.12"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="glow" x="-35%" y="-35%" width="170%" height="170%">
+      <feGaussianBlur stdDeviation="7" result="b"/>
+      <feMerge>
+        <feMergeNode in="b"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+  <circle cx="128" cy="128" r="96" fill="url(#rim)" filter="url(#glow)"/>
+  <circle cx="128" cy="128" r="82" fill="url(#face)"/>
+  <circle cx="128" cy="128" r="82" fill="url(#shine)"/>
+  <circle cx="128" cy="128" r="82" fill="none" stroke="#FFF8DC" stroke-opacity="0.55" stroke-width="4"/>
+  <path d="M142 62 L90 132 H124 L112 196 L170 118 H134 Z" fill="#FFFDF6"/>
+</svg>

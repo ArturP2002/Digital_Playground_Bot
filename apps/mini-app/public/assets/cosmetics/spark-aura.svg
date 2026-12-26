@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-label="Аура SPARK">
+  <defs>
+    <linearGradient id="sa-ring" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#7AF0FF"/>
+      <stop offset="0.5" stop-color="#C45BFF"/>
+      <stop offset="1" stop-color="#FF6AD8"/>
+    </linearGradient>
+    <filter id="sa-glow" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="6" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <circle cx="128" cy="128" r="112" fill="none" stroke="url(#sa-ring)" stroke-width="7" opacity="0.55" filter="url(#sa-glow)"/>
+  <circle cx="128" cy="128" r="98" fill="none" stroke="#7AF0FF" stroke-width="5" opacity="0.8" filter="url(#sa-glow)"/>
+  <circle cx="128" cy="22" r="5" fill="#FFF4C2"/>
+  <circle cx="220" cy="78" r="4" fill="#FF6AD8"/>
+  <circle cx="206" cy="196" r="4" fill="#7AF0FF"/>
+  <circle cx="50" cy="196" r="4" fill="#C45BFF"/>
+  <circle cx="36" cy="78" r="4" fill="#FF6AD8"/>
+</svg>
