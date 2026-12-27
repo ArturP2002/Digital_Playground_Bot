@@ -6,8 +6,10 @@ import { ok } from './common/api';
 import { resolveTonNetwork } from './common/runtime-config';
 import type { Database } from './db/client';
 import { DATABASE } from './db/db.module';
+import { tonScanCursors } from './db/schema';
 import { LedgerReconcileService } from './ops/ledger-reconcile.service';
 import { pingRedis } from './ops/redis-health';
+import { readTonApiErrorCount } from './ton/ton-chain.client';
 
 @Controller()
 @SkipThrottle()
@@ -82,6 +84,13 @@ export class HealthController {
     }
     const redisUp = process.env.REDIS_URL?.trim() ? ((await pingRedis()) ? 1 : 0) : 0;
     const latest = await this.reconcile.latest();
+    let scanGap = 0;
+    try {
+      const gaps = await this.db.select({ address: tonScanCursors.address }).from(tonScanCursors).where(sql`${tonScanCursors.gap} = true`);
+      scanGap = gaps.length > 0 ? 1 : 0;
+    } catch {
+      scanGap = 1;
+    }
     const lines = [
       '# HELP dp_up Backend process is serving metrics.',
       '# TYPE dp_up gauge',
@@ -101,6 +110,12 @@ export class HealthController {
       '# HELP dp_ton_mainnet Mainnet is selected (gate still required at boot).',
       '# TYPE dp_ton_mainnet gauge',
       `dp_ton_mainnet ${resolveTonNetwork() === 'mainnet' ? 1 : 0}`,
+      '# HELP dp_ton_scan_gap Indexer could not intersect the persisted TON scan cursor.',
+      '# TYPE dp_ton_scan_gap gauge',
+      `dp_ton_scan_gap ${scanGap}`,
+      '# HELP dp_ton_api_errors_total Toncenter/API scan errors since process start.',
+      '# TYPE dp_ton_api_errors_total counter',
+      `dp_ton_api_errors_total ${readTonApiErrorCount()}`,
     ];
     res.type('text/plain; version=0.0.4').send(`${lines.join('\n')}\n`);
   }

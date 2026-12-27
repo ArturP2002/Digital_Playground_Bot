@@ -113,6 +113,24 @@ describe('Admin RBAC', { skip: !hasDb }, () => {
       headers: { Authorization: `Bearer ${token}` },
     });
     assert.equal(finance.status, 403);
+
+    const unmatchedCredit = await fetch(
+      `${baseUrl}/v1/admin/finance/ton/unmatched/11111111-1111-4111-8111-111111111111/credit`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+          'Idempotency-Key': 'rbac-unmatched-mod',
+        },
+        body: JSON.stringify({
+          user_id: '11111111-1111-4111-8111-111111111111',
+          reason: 'ручная сверка',
+          confirm: true,
+        }),
+      },
+    );
+    assert.equal(unmatchedCredit.status, 403);
   });
 
   it('requires TOTP for finance admin before issuing a session', async () => {

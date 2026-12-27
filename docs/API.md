@@ -108,6 +108,8 @@
 
 Дальше `Authorization: Bearer <admin token>`. Права проверяются по permission, не по флагу `is_admin`.
 
-Ключевые операции: `/v1/admin/spk/adjustments`, `/v1/admin/spk/packages`, `/v1/admin/cosmetics`, `/v1/admin/stars/orders/{id}/refund`, `/v1/admin/audit`.
+Ключевые операции: `/v1/admin/spk/adjustments`, `/v1/admin/spk/packages`, `/v1/admin/cosmetics`, `/v1/admin/stars/orders/{id}/refund`, `/v1/admin/finance/ton/unmatched`, `/v1/admin/audit`.
 
 Расследование: `/v1/admin/games/rounds/{id}` (ставки, settle, ledger), `/v1/admin/finance/ton/operations/{id}`, `/v1/admin/gifts/{id}` (custody events), `/v1/admin/ops/errors` (outbox, Stars, TON/Gifts review, расхождения `ledger_daily_reconcile`). Победителя назначить и gift transfer имитировать нельзя.
+
+Несопоставленные входящие TON: `GET /v1/admin/finance/ton/unmatched`. Ручное зачисление — `POST /v1/admin/finance/ton/unmatched/{id}/credit`, пометка к возврату — `POST /v1/admin/finance/ton/unmatched/{id}/refund-mark`. Оба POST требуют `finance.write` и `Idempotency-Key`. Bounced-перевод зачислять нельзя. Повтор по тому же memo автоматически не кредитуется.

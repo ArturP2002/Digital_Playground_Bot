@@ -37,3 +37,4 @@
 - `GIFT_FAKE_CUSTODY=1` только для автотестов.
 - `marketplace_fee_bps` и `auction_fee_bps` зафиксированы как `0` до отдельного решения. Игровые `4%` не копируются.
 - Пользователь может отменить депозит `MANUAL_REVIEW` и вывод, если `transferGift` ещё не вызывался.
+- Пока `can_connect_to_business=false`, повторный spike имеет смысл только при новом боте с business-доступом и кастодиальном аккаунте. Операционная схема ручного ввода/вывода: [`docs/GIFTS_MANUAL_REVIEW.md`](./GIFTS_MANUAL_REVIEW.md). `GIFT_BUSINESS_CONNECTION_ID` сам по себе этот пункт не закрывает.

@@ -12,6 +12,7 @@ import { AdminInvestigationService } from './admin/admin-investigation.service';
 import { AdminQueryService } from './admin/admin-query.service';
 import { AdminSpkService } from './admin/admin-spk.service';
 import { AdminStarsService } from './admin/admin-stars.service';
+import { AdminTonFinanceService } from './admin/admin-ton-finance.service';
 import { AuthController } from './auth/auth.controller';
 import { SessionAuthGuard } from './auth/auth.guard';
 import { AuthService } from './auth/auth.service';
@@ -47,6 +48,8 @@ import { RoundFairnessService } from './games/round-fairness.service';
 import { RealtimeGateway } from './games/realtime.gateway';
 import { RealtimeService } from './games/realtime.service';
 import { TonDepositScanService } from './ton/ton-deposit-scan.service';
+import { TonScanCursorStore } from './ton/ton-scan-cursor.store';
+import { TonHotWalletLock } from './ton/ton-hot-wallet.lock';
 import { TonLedgerService } from './ton/ton-ledger.service';
 import { TonWithdrawService } from './ton/ton-withdraw.service';
 import { TonWorkersScheduler } from './ton/ton-workers.scheduler';
@@ -130,7 +133,9 @@ import { createTelegramDmClient } from './notifications/telegram-dm.client';
     RealtimeGateway,
     DuelTimeoutScheduler,
     GameRoundsScheduler,
+    TonScanCursorStore,
     TonDepositScanService,
+    TonHotWalletLock,
     TonWithdrawService,
     TonWorkersScheduler,
     {
@@ -150,6 +155,7 @@ import { createTelegramDmClient } from './notifications/telegram-dm.client';
     AdminSpkService,
     AdminCatalogService,
     AdminStarsService,
+    AdminTonFinanceService,
     NotificationsService,
     NotificationOutboxService,
     NotificationOutboxScheduler,

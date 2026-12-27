@@ -212,3 +212,26 @@ export class AdminDisableDto {
   @IsBoolean()
   disabled!: boolean;
 }
+
+export class AdminTonUnmatchedCreditDto {
+  @IsUUID()
+  user_id!: string;
+
+  @IsString()
+  @MinLength(3)
+  @MaxLength(500)
+  reason!: string;
+
+  @IsBoolean()
+  confirm!: boolean;
+}
+
+export class AdminTonUnmatchedRefundDto {
+  @IsString()
+  @MinLength(3)
+  @MaxLength(500)
+  reason!: string;
+
+  @IsBoolean()
+  confirm!: boolean;
+}

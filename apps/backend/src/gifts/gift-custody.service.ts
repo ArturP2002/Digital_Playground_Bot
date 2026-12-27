@@ -512,7 +512,10 @@ export class GiftCustodyService {
   }
 
   private async activateDeposit(depositId: string, found: CustodianOwnedUniqueGift) {
+    let pendingTx: DbTransaction | undefined;
+    try {
     await this.db.transaction(async (tx) => {
+      pendingTx = tx;
       const [deposit] = await tx
         .select()
         .from(giftDeposits)
@@ -612,6 +615,11 @@ export class GiftCustodyService {
         tx,
       );
     });
+    if (pendingTx) this.realtime?.flush(pendingTx);
+    } catch (error) {
+      if (pendingTx) this.realtime?.discard(pendingTx);
+      throw error;
+    }
   }
 
   private async processOneWithdrawal(withdrawalId: string) {
@@ -684,7 +692,10 @@ export class GiftCustodyService {
       return;
     }
 
+    let pendingTx: DbTransaction | undefined;
+    try {
     await this.db.transaction(async (tx) => {
+      pendingTx = tx;
       const [fresh] = await tx
         .select()
         .from(giftWithdrawals)
@@ -734,6 +745,11 @@ export class GiftCustodyService {
         tx,
       );
     });
+    if (pendingTx) this.realtime?.flush(pendingTx);
+    } catch (error) {
+      if (pendingTx) this.realtime?.discard(pendingTx);
+      throw error;
+    }
   }
 
   private async markDepositManualReview(depositId: string, reason: string) {

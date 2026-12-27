@@ -13,6 +13,8 @@ export class TonWorkersScheduler implements OnModuleInit, OnModuleDestroy {
   private queues: Queue[] = [];
   private workers: Worker[] = [];
   private fallbackTimers: NodeJS.Timeout[] = [];
+  private depositRunning = false;
+  private withdrawRunning = false;
 
   constructor(
     @Inject(TonDepositScanService) private readonly deposits: TonDepositScanService,
@@ -34,8 +36,8 @@ export class TonWorkersScheduler implements OnModuleInit, OnModuleDestroy {
     const redisUrl = process.env.REDIS_URL;
     if (redisUrl) {
       try {
-        await this.startQueue(DEPOSIT_QUEUE, intervalMs, redisUrl, () => this.deposits.run());
-        await this.startQueue(WITHDRAW_QUEUE, intervalMs, redisUrl, () => this.withdrawals.run());
+        await this.startQueue(DEPOSIT_QUEUE, intervalMs, redisUrl, () => this.runExclusive('deposit'));
+        await this.startQueue(WITHDRAW_QUEUE, intervalMs, redisUrl, () => this.runExclusive('withdraw'));
         return;
       } catch (error) {
         console.warn('Не удалось запустить TON workers через BullMQ, используем interval:', error);
@@ -43,8 +45,8 @@ export class TonWorkersScheduler implements OnModuleInit, OnModuleDestroy {
       }
     }
 
-    this.startFallback(intervalMs, () => this.deposits.run(), 'ton_deposit_scan');
-    this.startFallback(intervalMs, () => this.withdrawals.run(), 'ton_withdraw_confirm');
+    this.startFallback(intervalMs, () => this.runExclusive('deposit'), 'ton_deposit_scan');
+    this.startFallback(intervalMs, () => this.runExclusive('withdraw'), 'ton_withdraw_confirm');
   }
 
   async onModuleDestroy() {
@@ -52,6 +54,26 @@ export class TonWorkersScheduler implements OnModuleInit, OnModuleDestroy {
       clearInterval(timer);
     }
     await this.stopBull();
+  }
+
+  private async runExclusive(kind: 'deposit' | 'withdraw') {
+    if (kind === 'deposit') {
+      if (this.depositRunning) return;
+      this.depositRunning = true;
+      try {
+        await this.deposits.run();
+      } finally {
+        this.depositRunning = false;
+      }
+      return;
+    }
+    if (this.withdrawRunning) return;
+    this.withdrawRunning = true;
+    try {
+      await this.withdrawals.run();
+    } finally {
+      this.withdrawRunning = false;
+    }
   }
 
   private async startQueue(
@@ -69,7 +91,7 @@ export class TonWorkersScheduler implements OnModuleInit, OnModuleDestroy {
       async () => {
         await handler();
       },
-      { connection: workerConnection },
+      { connection: workerConnection, concurrency: 1 },
     );
     this.queues.push(queue);
     this.workers.push(worker);

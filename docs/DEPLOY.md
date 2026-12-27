@@ -4,7 +4,9 @@
 
 ## CI
 
-На pull request GitHub Actions поднимает Postgres/Redis и запускает `npm test` плюс `npm run build`. Workflow: [`.github/workflows/ci.yml`](../.github/workflows/ci.yml).
+На pull request GitHub Actions поднимает Postgres/Redis и запускает `npm test` плюс `npm run build`. После сборки CI проверяет, что опубликованный TON Connect manifest не содержит `localhost`. Workflow: [`.github/workflows/ci.yml`](../.github/workflows/ci.yml).
+
+Статический [`apps/mini-app/public/tonconnect-manifest.json`](../apps/mini-app/public/tonconnect-manifest.json) больше не указывает на localhost. Dev/preview Vite переписывает manifest по `Host`. Production/staging контейнер пишет manifest только из боевого HTTPS `PUBLIC_ORIGIN`; пустой, HTTP или localhost origin останавливает контейнер.
 
 ## Окружения
 
@@ -35,6 +37,8 @@ docker compose --env-file .env.production -f docker-compose.prod.yml up -d --bui
 - `GET /v1/metrics` только из внутренней сети; снаружи nginx отвечает deny. Если задан `METRICS_TOKEN`, нужен заголовок `X-Metrics-Token`.
 
 Контейнеры перезапускаются через `restart: unless-stopped`. Workers живут в процессе backend и поднимаются вместе с ним. `ledger_daily_reconcile` выполняется сразу при старте и дальше по интервалу.
+
+Backend до отдельного решения работает **одной репликой**. WebSocket-события живут в памяти процесса; Redis Pub/Sub в этот этап не входит. Нельзя масштабировать API простым увеличением числа реплик: клиенты на другой реплике не получат live-события.
 
 ## Бэкапы и recovery
 

@@ -13,7 +13,7 @@
     "infra:up": "docker compose up -d",
     "db:migrate": "npm --workspace=@digital-playground/backend run db:migrate",
     "db:seed-demo": "npm --workspace=@digital-playground/backend run db:seed-demo",
-    "build": "npm run build --workspaces --if-present",
+    "build": "npm run build --workspaces --if-present && node scripts/check-tonconnect-manifest.mjs",
     "build:mini-app": "npm --workspace=@digital-playground/mini-app run build",
     "build:bot": "npm --workspace=@digital-playground/bot run build",
     "build:backend": "npm --workspace=@digital-playground/backend run build",

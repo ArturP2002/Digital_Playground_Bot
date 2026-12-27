@@ -20,6 +20,7 @@ type Executor = DbTransaction | Database;
 @Injectable()
 export class RealtimeService {
   private readonly listeners = new Map<string, Set<Listener>>();
+  private readonly pending = new WeakMap<object, RealtimeEnvelope[]>();
 
   constructor(@Inject(DATABASE) private readonly db: Database) {}
 
@@ -49,8 +50,24 @@ export class RealtimeService {
     }
 
     const envelope = await this.insertLocked(tx, channel, eventType, payload);
-    this.emit(channel, envelope);
+    const queued = this.pending.get(tx) ?? [];
+    queued.push(envelope);
+    this.pending.set(tx, queued);
     return envelope;
+  }
+
+  /** Deliver events queued during a transaction. Call only after a successful commit. */
+  flush(tx: Executor) {
+    const queued = this.pending.get(tx);
+    if (!queued) return;
+    this.pending.delete(tx);
+    for (const envelope of queued) {
+      this.emit(envelope.channel, envelope);
+    }
+  }
+
+  discard(tx: Executor) {
+    this.pending.delete(tx);
   }
 
   /** Live ticks: delivered to subscribers without writing realtime_events. */

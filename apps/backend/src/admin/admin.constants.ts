@@ -5,6 +5,7 @@ export const ADMIN_PERMISSIONS = [
   'games.read',
   'games.maintenance',
   'finance.read',
+  'finance.write',
   'gifts.read',
   'spk.read',
   'spk.adjust',

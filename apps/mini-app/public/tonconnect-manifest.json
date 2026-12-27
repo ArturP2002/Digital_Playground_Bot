@@ -1,5 +1,5 @@
 {
-  "url": "http://localhost:5173",
+  "url": "https://app.example.com",
   "name": "Digital Playground",
-  "iconUrl": "http://localhost:5173/assets/home/hero-gift.webp"
+  "iconUrl": "https://app.example.com/assets/home/hero-gift.webp"
 }

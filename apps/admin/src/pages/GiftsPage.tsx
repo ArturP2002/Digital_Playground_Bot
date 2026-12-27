@@ -72,7 +72,7 @@ export default function GiftsPage() {
         <Card className="mt-4">
           <div className="mb-2 text-sm font-bold">Статусы custody</div>
           <p className="mb-2 text-xs text-[var(--dp-text-muted)]">
-            Успешный Telegram transfer админка не имитирует. Недоступный API оставляет MANUAL_REVIEW.
+            Успешный Telegram transfer админка не имитирует. Недоступный API оставляет MANUAL_REVIEW. Сверяйте unique ID, отправителя и факт custody; заявку нельзя закрыть фейковым успехом.
           </p>
           <pre className="overflow-auto text-xs">{JSON.stringify(detail, null, 2)}</pre>
         </Card>

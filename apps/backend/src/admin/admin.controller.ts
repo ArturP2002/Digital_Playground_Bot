@@ -24,6 +24,7 @@ import { AdminInvestigationService } from './admin-investigation.service';
 import { AdminQueryService } from './admin-query.service';
 import { AdminSpkService } from './admin-spk.service';
 import { AdminStarsService } from './admin-stars.service';
+import { AdminTonFinanceService } from './admin-ton-finance.service';
 import { CurrentAdmin } from './current-admin.decorator';
 import {
   AdminCatalogStatusDto,
@@ -37,6 +38,8 @@ import {
   AdminSpkAdjustDto,
   AdminSpkConfirmDto,
   AdminTicketUpdateDto,
+  AdminTonUnmatchedCreditDto,
+  AdminTonUnmatchedRefundDto,
   AdminUserRestrictDto,
 } from './admin.dto';
 
@@ -49,6 +52,7 @@ export class AdminController {
     @Inject(AdminSpkService) private readonly spk: AdminSpkService,
     @Inject(AdminCatalogService) private readonly catalog: AdminCatalogService,
     @Inject(AdminStarsService) private readonly stars: AdminStarsService,
+    @Inject(AdminTonFinanceService) private readonly tonFinance: AdminTonFinanceService,
     @Inject(AdminAuthService) private readonly auth: AdminAuthService,
   ) {}
 
@@ -153,6 +157,40 @@ export class AdminController {
   @RequireAdminPermission('finance.read')
   async tonOperationInvestigation(@Param('id') id: string) {
     return ok(await this.investigation.getTonOperation(requireUuid(id, 'id')));
+  }
+
+  @Get('finance/ton/unmatched')
+  @RequireAdminPermission('finance.read')
+  async unmatchedTon() {
+    return ok(await this.tonFinance.listUnmatched());
+  }
+
+  @Post('finance/ton/unmatched/:id/credit')
+  @HttpCode(200)
+  @RequireAdminPermission('finance.write')
+  async creditUnmatchedTon(
+    @CurrentAdmin() admin: AuthenticatedAdmin,
+    @Param('id') id: string,
+    @Body(new ValidationPipe({ expectedType: AdminTonUnmatchedCreditDto, whitelist: true, transform: true }))
+    body: AdminTonUnmatchedCreditDto,
+    @Req() req: RequestWithAdmin,
+  ) {
+    requireIdempotencyKey(req.header('idempotency-key'));
+    return ok(await this.tonFinance.creditUnmatched(admin, requireUuid(id, 'id'), body, req.ip));
+  }
+
+  @Post('finance/ton/unmatched/:id/refund-mark')
+  @HttpCode(200)
+  @RequireAdminPermission('finance.write')
+  async refundMarkUnmatchedTon(
+    @CurrentAdmin() admin: AuthenticatedAdmin,
+    @Param('id') id: string,
+    @Body(new ValidationPipe({ expectedType: AdminTonUnmatchedRefundDto, whitelist: true, transform: true }))
+    body: AdminTonUnmatchedRefundDto,
+    @Req() req: RequestWithAdmin,
+  ) {
+    requireIdempotencyKey(req.header('idempotency-key'));
+    return ok(await this.tonFinance.markRefund(admin, requireUuid(id, 'id'), body, req.ip));
   }
 
   @Get('gifts')

@@ -18,8 +18,9 @@ import { HttpTonChainClient, sharedFakeChain } from './ton-chain.client';
 import { TonDepositScanService } from './ton-deposit-scan.service';
 import { TonLedgerService } from './ton-ledger.service';
 import { TonWithdrawService } from './ton-withdraw.service';
+import { WalletService } from './wallet.service';
 import { encodeTextComment, decodeTextComment } from './ton-comment';
-import { deposits, tonLedgerTransactions } from '../db/schema';
+import { adminUsers, deposits, tonIncomingTransfers, tonLedgerTransactions, tonScanCursors } from '../db/schema';
 import { eq } from 'drizzle-orm';
 
 dotenv.config({ path: path.resolve(__dirname, '../../../../.env') });
@@ -272,6 +273,151 @@ describe('TON wallet ledger', { skip: !canRun }, () => {
     assert.equal(failedOp.delta_available_nanotons, '0');
   });
 
+  it('does not credit a second transfer with the same memo and keeps it for review', async () => {
+    const user = await authUser();
+    const intent = await jsonPost<{ id: string; memo: string; deposit_address: string }>(
+      user.token,
+      '/v1/wallet/deposits',
+      { amount_nanotons: FIVE_TON },
+    );
+    const fake = sharedFakeChain();
+    fake.addIncoming({
+      txHash: `tx-${randomUUID()}`,
+      fromAddress: destAddress,
+      toAddress: intent.deposit_address,
+      amountNanotons: 5_000_000_000n,
+      comment: intent.memo,
+      utime: Math.floor(Date.now() / 1000),
+    });
+    await app.get(TonDepositScanService).run();
+    const firstBalance = await jsonGet<{ ton: { available_nanotons: string } }>(user.token, '/v1/wallet/balances');
+    assert.equal(firstBalance.ton.available_nanotons, FIVE_TON);
+
+    const secondHash = `tx-${randomUUID()}`;
+    fake.addIncoming({
+      txHash: secondHash,
+      fromAddress: destAddress,
+      toAddress: intent.deposit_address,
+      amountNanotons: 5_000_000_000n,
+      comment: intent.memo,
+      utime: Math.floor(Date.now() / 1000) + 1,
+    });
+    await app.get(TonDepositScanService).run();
+    const afterSecond = await jsonGet<{ ton: { available_nanotons: string } }>(user.token, '/v1/wallet/balances');
+    assert.equal(afterSecond.ton.available_nanotons, FIVE_TON);
+
+    const [row] = await db
+      .select()
+      .from(tonIncomingTransfers)
+      .where(eq(tonIncomingTransfers.txHash, secondHash))
+      .limit(1);
+    assert.equal(row?.status, 'unmatched');
+    assert.equal(row?.reason, 'duplicate_memo');
+  });
+
+  it('credits every transfer after downtime longer than one scan window', async () => {
+    const fake = sharedFakeChain();
+    fake.scanWindowSize = 2;
+    fake.scanHistoricalLimit = 20;
+    await app.get(TonDepositScanService).run();
+
+    const user = await authUser();
+    const intents = [];
+    for (let index = 0; index < 5; index += 1) {
+      const intent = await jsonPost<{ memo: string; deposit_address: string }>(user.token, '/v1/wallet/deposits', {
+        amount_nanotons: ONE_TON,
+      });
+      intents.push(intent);
+      fake.addIncoming({
+        txHash: `tx-gap-${randomUUID()}`,
+        fromAddress: destAddress,
+        toAddress: intent.deposit_address,
+        amountNanotons: 1_000_000_000n,
+        comment: intent.memo,
+        utime: Math.floor(Date.now() / 1000) + index,
+      });
+    }
+
+    const first = await app.get(TonDepositScanService).run();
+    assert.equal(first.credited, 5);
+    const second = await app.get(TonDepositScanService).run();
+    assert.equal(second.credited, 0);
+    const balances = await jsonGet<{ ton: { available_nanotons: string } }>(user.token, '/v1/wallet/balances');
+    assert.equal(balances.ton.available_nanotons, '5000000000');
+    fake.scanWindowSize = null;
+    fake.scanHistoricalLimit = null;
+  });
+
+  it('persists a scan gap and backfills transfers older than one historical window', async () => {
+    const fake = sharedFakeChain();
+    fake.scanWindowSize = 2;
+    fake.scanHistoricalLimit = 3;
+    await app.get(TonDepositScanService).run();
+
+    const user = await authUser();
+    const hashes: string[] = [];
+    for (let index = 0; index < 5; index += 1) {
+      const intent = await jsonPost<{ memo: string; deposit_address: string }>(user.token, '/v1/wallet/deposits', {
+        amount_nanotons: ONE_TON,
+      });
+      const txHash = `tx-backfill-${randomUUID()}`;
+      hashes.push(txHash);
+      fake.addIncoming({
+        txHash,
+        fromAddress: destAddress,
+        toAddress: intent.deposit_address,
+        amountNanotons: 1_000_000_000n,
+        comment: intent.memo,
+        utime: Math.floor(Date.now() / 1000) + index,
+      });
+    }
+
+    const first = await app.get(TonDepositScanService).run();
+    assert.equal(first.gap, true);
+    assert.equal(first.credited, 3);
+    const [gapRow] = await db
+      .select()
+      .from(tonScanCursors)
+      .where(eq(tonScanCursors.kind, 'incoming'))
+      .limit(1);
+    assert.equal(gapRow?.gap, true);
+
+    const second = await app.get(TonDepositScanService).run();
+    assert.equal(second.gap, false);
+    const balances = await jsonGet<{ ton: { available_nanotons: string } }>(user.token, '/v1/wallet/balances');
+    assert.equal(balances.ton.available_nanotons, '5000000000');
+    fake.scanWindowSize = null;
+    fake.scanHistoricalLimit = null;
+  });
+
+  it('records a first-run gap even when no cursor row exists yet', async () => {
+    const fake = sharedFakeChain();
+    await db.delete(tonScanCursors);
+    fake.scanHistoricalLimit = 2;
+    const user = await authUser();
+    for (let index = 0; index < 4; index += 1) {
+      const intent = await jsonPost<{ memo: string; deposit_address: string }>(user.token, '/v1/wallet/deposits', {
+        amount_nanotons: ONE_TON,
+      });
+      fake.addIncoming({
+        txHash: `tx-firstrun-${randomUUID()}`,
+        fromAddress: destAddress,
+        toAddress: intent.deposit_address,
+        amountNanotons: 1_000_000_000n,
+        comment: intent.memo,
+        utime: Math.floor(Date.now() / 1000) + index,
+      });
+    }
+    const first = await app.get(TonDepositScanService).run();
+    assert.equal(first.gap, true);
+    const [gapRow] = await db.select().from(tonScanCursors).where(eq(tonScanCursors.kind, 'incoming')).limit(1);
+    assert.equal(gapRow?.gap, true);
+    fake.scanWindowSize = null;
+    fake.scanHistoricalLimit = null;
+    const second = await app.get(TonDepositScanService).run();
+    assert.equal(second.gap, false);
+  });
+
   it('credits a late payment after the deposit intent expired', async () => {
     const user = await authUser();
     const intent = await jsonPost<{ id: string; memo: string; deposit_address: string }>(
@@ -325,6 +471,69 @@ describe('TON wallet ledger', { skip: !canRun }, () => {
     assert.equal(balances.ton.available_nanotons, '0');
   });
 
+  it('does not manually credit a bounced incoming transfer', async () => {
+    const user = await authUser();
+    const intent = await jsonPost<{ memo: string; deposit_address: string }>(user.token, '/v1/wallet/deposits', {
+      amount_nanotons: FIVE_TON,
+    });
+    const txHash = `tx-bounce-manual-${randomUUID()}`;
+    sharedFakeChain().addIncoming({
+      txHash,
+      fromAddress: destAddress,
+      toAddress: intent.deposit_address,
+      amountNanotons: 5_000_000_000n,
+      comment: intent.memo,
+      utime: Math.floor(Date.now() / 1000),
+      bounced: true,
+    });
+    await app.get(TonDepositScanService).run();
+    const [row] = await db.select().from(tonIncomingTransfers).where(eq(tonIncomingTransfers.txHash, txHash)).limit(1);
+    assert.equal(row?.bounced, true);
+    const adminId = await ensureAdminId();
+    await assert.rejects(
+      () =>
+        app.get(WalletService).creditUnmatchedIncoming({
+          incomingId: row!.id,
+          userId: user.userId,
+          adminUserId: adminId,
+          reason: 'попытка зачислить bounce',
+        }),
+      /Bounced-перевод нельзя зачислять/,
+    );
+  });
+
+  it('closes a mismatched deposit after manual credit', async () => {
+    const user = await authUser();
+    const intent = await jsonPost<{ id: string; memo: string; deposit_address: string }>(
+      user.token,
+      '/v1/wallet/deposits',
+      { amount_nanotons: FIVE_TON },
+    );
+    const txHash = `tx-mismatch-${randomUUID()}`;
+    sharedFakeChain().addIncoming({
+      txHash,
+      fromAddress: destAddress,
+      toAddress: intent.deposit_address,
+      amountNanotons: 1_000_000_000n,
+      comment: intent.memo,
+      utime: Math.floor(Date.now() / 1000),
+    });
+    await app.get(TonDepositScanService).run();
+    const reviewed = await jsonGet<{ status: string }>(user.token, `/v1/wallet/deposits/${intent.id}`);
+    assert.equal(reviewed.status, 'requires_review');
+    const [row] = await db.select().from(tonIncomingTransfers).where(eq(tonIncomingTransfers.txHash, txHash)).limit(1);
+    await app.get(WalletService).creditUnmatchedIncoming({
+      incomingId: row!.id,
+      userId: user.userId,
+      adminUserId: await ensureAdminId(),
+      reason: 'ручная сверка суммы',
+    });
+    const confirmed = await jsonGet<{ status: string }>(user.token, `/v1/wallet/deposits/${intent.id}`);
+    assert.equal(confirmed.status, 'confirmed');
+    const balances = await jsonGet<{ ton: { available_nanotons: string } }>(user.token, '/v1/wallet/balances');
+    assert.equal(balances.ton.available_nanotons, ONE_TON);
+  });
+
   it('broadcasts a reserved withdrawal only once under concurrent workers', async () => {
     const user = await authUser();
     await creditUser(user.token, FIVE_TON);
@@ -339,6 +548,83 @@ describe('TON wallet ledger', { skip: !canRun }, () => {
     assert.equal(sent.length, before + 1);
     const done = await jsonGet<{ status: string }>(user.token, `/v1/wallet/withdrawals/${reserved.id}`);
     assert.equal(done.status, 'confirmed');
+  });
+
+  it('detects a withdrawal bounce returned as an incoming transfer', async () => {
+    const user = await authUser();
+    await creditUser(user.token, FIVE_TON);
+    const reserved = await jsonPost<{ id: string }>(user.token, '/v1/wallet/withdrawals', {
+      amount_nanotons: ONE_TON,
+      destination_address: destAddress,
+    });
+    const fake = sharedFakeChain();
+    fake.uncertainNextSend = true;
+    await app.get(TonWithdrawService).run();
+    fake.addIncoming({
+      txHash: `wd-bounce-in-${reserved.id}`,
+      fromAddress: destAddress,
+      toAddress: fake.hotWalletAddress,
+      amountNanotons: 1_000_000_000n,
+      comment: `DPW-${reserved.id}`,
+      utime: Math.floor(Date.now() / 1000),
+      bounced: true,
+    });
+    await app.get(TonWithdrawService).run();
+    const reviewed = await jsonGet<{ status: string }>(user.token, `/v1/wallet/withdrawals/${reserved.id}`);
+    assert.equal(reviewed.status, 'requires_review');
+    const locked = await jsonGet<{ ton: { locked_nanotons: string } }>(user.token, '/v1/wallet/balances');
+    assert.equal(locked.ton.locked_nanotons, ONE_TON);
+  });
+
+  it('keeps reserved funds when an outgoing withdrawal bounces', async () => {
+    const user = await authUser();
+    await creditUser(user.token, FIVE_TON);
+    const reserved = await jsonPost<{ id: string }>(user.token, '/v1/wallet/withdrawals', {
+      amount_nanotons: ONE_TON,
+      destination_address: destAddress,
+    });
+    const fake = sharedFakeChain();
+    fake.uncertainNextSend = true;
+    await app.get(TonWithdrawService).run();
+    fake.outgoing.unshift({
+      txHash: `wd-bounce-${reserved.id}`,
+      toAddress: destAddress,
+      amountNanotons: 1_000_000_000n,
+      comment: `DPW-${reserved.id}`,
+      bounced: true,
+    });
+    await app.get(TonWithdrawService).run();
+    const reviewed = await jsonGet<{ status: string }>(user.token, `/v1/wallet/withdrawals/${reserved.id}`);
+    assert.equal(reviewed.status, 'requires_review');
+    const locked = await jsonGet<{ ton: { locked_nanotons: string; available_nanotons: string } }>(
+      user.token,
+      '/v1/wallet/balances',
+    );
+    assert.equal(locked.ton.locked_nanotons, ONE_TON);
+    assert.equal(locked.ton.available_nanotons, '4000000000');
+  });
+
+  it('does not resend a stale submitted withdrawal', async () => {
+    const user = await authUser();
+    await creditUser(user.token, FIVE_TON);
+    const reserved = await jsonPost<{ id: string }>(user.token, '/v1/wallet/withdrawals', {
+      amount_nanotons: ONE_TON,
+      destination_address: destAddress,
+    });
+    const fake = sharedFakeChain();
+    fake.uncertainNextSend = true;
+    await app.get(TonWithdrawService).run();
+    const before = fake.outgoing.length;
+    const previous = process.env.TON_WITHDRAW_STALE_MS;
+    process.env.TON_WITHDRAW_STALE_MS = '1';
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await app.get(TonWithdrawService).run();
+    process.env.TON_WITHDRAW_STALE_MS = previous;
+    assert.equal(fake.outgoing.length, before);
+    const reviewed = await jsonGet<{ status: string }>(user.token, `/v1/wallet/withdrawals/${reserved.id}`);
+    assert.equal(reviewed.status, 'requires_review');
+    const locked = await jsonGet<{ ton: { locked_nanotons: string } }>(user.token, '/v1/wallet/balances');
+    assert.equal(locked.ton.locked_nanotons, ONE_TON);
   });
 
   it('does not confirm a withdrawal from a comment with the wrong amount', async () => {
@@ -370,6 +656,16 @@ describe('TON wallet ledger', { skip: !canRun }, () => {
     const done = await jsonGet<{ status: string }>(user.token, `/v1/wallet/withdrawals/${reserved.id}`);
     assert.equal(done.status, 'confirmed');
   });
+
+  async function ensureAdminId() {
+    const [existing] = await db.select().from(adminUsers).limit(1);
+    if (existing) return existing.id;
+    const [created] = await db
+      .insert(adminUsers)
+      .values({ email: `ton-admin-${randomUUID()}@test.local`, passwordHash: 'x' })
+      .returning();
+    return created.id;
+  }
 
   async function creditUser(token: string, amount: string) {
     const intent = await jsonPost<{ memo: string; deposit_address: string }>(token, '/v1/wallet/deposits', {

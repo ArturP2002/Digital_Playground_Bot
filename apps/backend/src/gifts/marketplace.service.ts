@@ -157,7 +157,10 @@ export class MarketplaceService {
 
   async buyListing(userId: string, listingId: string) {
     await this.ensureMarketplaceAccount();
+    let pendingTx: DbTransaction | undefined;
+    try {
     await this.db.transaction(async (tx) => {
+      pendingTx = tx;
       const listing = await this.lockListing(tx, listingId);
       if (listing.status !== 'active') {
         throw new ApiException(409, 'INVALID_STATE', 'Лот уже недоступен.');
@@ -229,6 +232,11 @@ export class MarketplaceService {
         tx,
       );
     });
+    if (pendingTx) this.realtime?.flush(pendingTx);
+    } catch (error) {
+      if (pendingTx) this.realtime?.discard(pendingTx);
+      throw error;
+    }
     return this.getListing(listingId);
   }
 
@@ -635,7 +643,10 @@ export class MarketplaceService {
 
   private async finalizeAuction(auctionId: string) {
     await this.ensureMarketplaceAccount();
+    let pendingTx: DbTransaction | undefined;
+    try {
     await this.db.transaction(async (tx) => {
+      pendingTx = tx;
       const auction = await this.lockAuction(tx, auctionId);
       if (auction.status !== 'active') return;
       const gift = await this.custody.lockGift(tx, auction.giftId);
@@ -694,6 +705,11 @@ export class MarketplaceService {
         tx,
       );
     });
+    if (pendingTx) this.realtime?.flush(pendingTx);
+    } catch (error) {
+      if (pendingTx) this.realtime?.discard(pendingTx);
+      throw error;
+    }
   }
 
   private async listOffers(userId: string) {

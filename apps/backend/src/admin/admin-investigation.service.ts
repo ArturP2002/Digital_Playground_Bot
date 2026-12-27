@@ -21,6 +21,7 @@ import {
   paymentEvents,
   roundSettlements,
   starsOrders,
+  tonIncomingTransfers,
   tonLedgerEntries,
   tonLedgerTransactions,
   users,
@@ -258,7 +259,7 @@ export class AdminInvestigationService {
   }
 
   async listOpsErrors() {
-    const [outboxFailed, paymentErrorRows, reviewDeposits, reviewGifts, reviewStars, ledgerMismatches] = await Promise.all([
+    const [outboxFailed, paymentErrorRows, reviewDeposits, unmatchedIncoming, reviewGifts, reviewStars, ledgerMismatches] = await Promise.all([
       this.db
         .select()
         .from(notificationOutbox)
@@ -282,6 +283,12 @@ export class AdminInvestigationService {
         .from(deposits)
         .where(eq(deposits.status, 'requires_review'))
         .orderBy(desc(deposits.updatedAt))
+        .limit(20),
+      this.db
+        .select()
+        .from(tonIncomingTransfers)
+        .where(inArray(tonIncomingTransfers.status, ['unmatched', 'requires_review']))
+        .orderBy(desc(tonIncomingTransfers.updatedAt))
         .limit(20),
       this.db
         .select()
@@ -323,6 +330,13 @@ export class AdminInvestigationService {
         user_id: row.userId,
         memo: row.memo,
         status: row.status,
+      })),
+      unmatched_ton_transfers: unmatchedIncoming.map((row) => ({
+        id: row.id,
+        tx_hash: row.txHash,
+        amount_nanotons: row.amountNanotons.toString(),
+        status: row.status,
+        reason: row.reason,
       })),
       gifts_manual_review: reviewGifts.map((row) => ({
         id: row.id,

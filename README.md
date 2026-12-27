@@ -64,7 +64,9 @@ Telegram Mini App с играми, Gift Marketplace, кошельком TON, в�
 | `TON_HOT_WALLET_MNEMONIC` | backend | Мнемоника hot wallet для подписи вывода; только на сервере |
 | `TON_WORKERS_ENABLED` | backend | `1` включает `ton_deposit_scan` и `ton_withdraw_confirm` |
 | `TON_SCAN_INTERVAL_MS` | backend | Интервал индексатора и подтверждения выводов |
-| `TON_SCAN_MAX_PAGES` | backend | Сколько страниц Toncenter читать за проход индексатора (по 50 tx) |
+| `TON_SCAN_MAX_PAGES` | backend | Обычное окно индексатора при известном курсоре (по 50 tx). Если курсор не найден, скан продолжается до `TON_SCAN_HISTORICAL_MAX_PAGES` |
+| `TON_SCAN_HISTORICAL_MAX_PAGES` | backend | Потолок одного tick исторической сверки; незакрытая дыра остаётся gap и дочитывается следующими tick |
+| `TON_WITHDRAW_STALE_MS` | backend | Таймаут ручной сверки зависшего вывода без повторной отправки |
 | `GAME_WORKERS_ENABLED` | backend | `0` выключает tick Ракеты и Шара; по умолчанию включён |
 | `GAME_TICK_INTERVAL_MS` | backend | Интервал серверного tick Ракеты/Шара, по умолчанию `100` |
 | `GIFT_WORKERS_ENABLED` | backend | `0` выключает worker депозитов, выводов, expiry офферов и закрытия аукционов |

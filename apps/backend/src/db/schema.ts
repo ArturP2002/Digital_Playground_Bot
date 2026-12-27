@@ -164,6 +164,14 @@ export const withdrawalStatusEnum = pgEnum('withdrawal_status', [
   'failed',
   'requires_review',
 ]);
+export const tonIncomingStatusEnum = pgEnum('ton_incoming_status', [
+  'recorded',
+  'credited',
+  'unmatched',
+  'requires_review',
+  'credited_manual',
+  'marked_refund',
+]);
 export const walletOperationKindEnum = pgEnum('wallet_operation_kind', [
   'deposit',
   'withdrawal',
@@ -1494,6 +1502,62 @@ export const notificationOutbox = pgTable(
     uniqueIndex('notification_outbox_notification_uidx').on(table.notificationId),
     index('notification_outbox_status_next_idx').on(table.status, table.nextAttemptAt),
     index('notification_outbox_user_idx').on(table.userId),
+  ],
+);
+
+export const tonIncomingTransfers = pgTable(
+  'ton_incoming_transfers',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    txHash: text('tx_hash').notNull(),
+    lt: text('lt'),
+    depositAddress: text('deposit_address').notNull(),
+    fromAddress: text('from_address'),
+    toAddress: text('to_address').notNull(),
+    amountNanotons: bigint('amount_nanotons', { mode: 'bigint' }).notNull(),
+    comment: text('comment'),
+    utime: integer('utime').notNull().default(0),
+    bounced: boolean('bounced').notNull().default(false),
+    status: tonIncomingStatusEnum('status').notNull().default('recorded'),
+    reason: text('reason'),
+    matchedDepositId: uuid('matched_deposit_id').references(() => deposits.id, { onDelete: 'restrict' }),
+    matchedUserId: uuid('matched_user_id').references(() => users.id, { onDelete: 'restrict' }),
+    creditedUserId: uuid('credited_user_id').references(() => users.id, { onDelete: 'restrict' }),
+    ledgerTransactionId: uuid('ledger_transaction_id').references(() => tonLedgerTransactions.id, {
+      onDelete: 'restrict',
+    }),
+    reviewNote: text('review_note'),
+    reviewedByAdminId: uuid('reviewed_by_admin_id').references(() => adminUsers.id, { onDelete: 'restrict' }),
+    reviewedAt: timestamp('reviewed_at', { withTimezone: true, mode: 'date' }),
+    ...timestamps,
+  },
+  (table) => [
+    uniqueIndex('ton_incoming_transfers_tx_hash_uidx').on(table.txHash),
+    index('ton_incoming_transfers_status_idx').on(table.status),
+    index('ton_incoming_transfers_deposit_address_idx').on(table.depositAddress),
+    check('ton_incoming_transfers_amount_positive', sql`${table.amountNanotons} > 0`),
+  ],
+);
+
+export const tonScanCursors = pgTable(
+  'ton_scan_cursors',
+  {
+    address: text('address').notNull(),
+    kind: text('kind').notNull(),
+    lt: text('lt'),
+    hash: text('hash'),
+    gap: boolean('gap').notNull().default(false),
+    backfillLt: text('backfill_lt'),
+    backfillHash: text('backfill_hash'),
+    pendingNewestLt: text('pending_newest_lt'),
+    pendingNewestHash: text('pending_newest_hash'),
+    lastError: text('last_error'),
+    lastScanAt: timestamp('last_scan_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+    ...timestamps,
+  },
+  (table) => [
+    primaryKey({ columns: [table.address, table.kind] }),
+    check('ton_scan_cursors_kind_check', sql`${table.kind} in ('incoming', 'outgoing')`),
   ],
 );
 

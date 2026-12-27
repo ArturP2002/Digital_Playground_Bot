@@ -5,9 +5,11 @@ import { ApiException } from '../common/api';
 import { decodeCursor, encodeCursor, parseLimit } from '../common/query';
 import type { Database } from '../db/client';
 import { DATABASE } from '../db/db.module';
+import type { DbTransaction } from '../db/tx';
 import {
   deposits,
   platformSettings,
+  tonIncomingTransfers,
   users,
   walletAccounts,
   walletOperations,
@@ -290,19 +292,112 @@ export class WalletService {
   }
 
   async creditConfirmedDeposit(transfer: IncomingTonTransfer): Promise<boolean> {
-    const memo = transfer.comment?.trim();
-    if (!memo || transfer.bounced) return false;
     if (transfer.amountNanotons <= 0n) return false;
 
     return this.db.transaction(async (tx) => {
+      const existing = await this.lockIncoming(tx, transfer);
+      if (
+        existing.status === 'credited' ||
+        existing.status === 'credited_manual' ||
+        existing.status === 'marked_refund' ||
+        existing.status === 'unmatched' ||
+        existing.status === 'requires_review'
+      ) {
+        return false;
+      }
+
+      const depositAddress = this.chain.getDepositAddress() ?? transfer.toAddress;
+      const memo = transfer.comment?.trim() || null;
+
+      if (transfer.bounced) {
+        await this.markIncoming(tx, existing.id, {
+          status: 'unmatched',
+          reason: 'bounced',
+        });
+        return false;
+      }
+      if (!memo) {
+        await this.markIncoming(tx, existing.id, { status: 'unmatched', reason: 'missing_memo' });
+        return false;
+      }
+
       const [deposit] = await tx.select().from(deposits).where(eq(deposits.memo, memo)).for('update').limit(1);
-      if (!deposit) return false;
-      if (deposit.status === 'confirmed') return false;
-      if (!addressesEqual(transfer.toAddress, deposit.depositAddress)) return false;
-      if (deposit.txHash && deposit.txHash !== transfer.txHash) return false;
+      if (!deposit) {
+        await this.markIncoming(tx, existing.id, { status: 'unmatched', reason: 'unknown_memo' });
+        return false;
+      }
+      if (!addressesEqual(transfer.toAddress, deposit.depositAddress) || !addressesEqual(transfer.toAddress, depositAddress)) {
+        await this.markIncoming(tx, existing.id, {
+          status: 'unmatched',
+          reason: 'address_mismatch',
+          matchedDepositId: deposit.id,
+          matchedUserId: deposit.userId,
+        });
+        return false;
+      }
+      if (deposit.status === 'confirmed') {
+        if (deposit.txHash === transfer.txHash) {
+          await this.markIncoming(tx, existing.id, {
+            status: 'credited',
+            reason: null,
+            matchedDepositId: deposit.id,
+            matchedUserId: deposit.userId,
+            creditedUserId: deposit.userId,
+            ledgerTransactionId: deposit.ledgerTransactionId,
+          });
+          return false;
+        }
+        await this.markIncoming(tx, existing.id, {
+          status: 'unmatched',
+          reason: 'duplicate_memo',
+          matchedDepositId: deposit.id,
+          matchedUserId: deposit.userId,
+        });
+        return false;
+      }
 
       const creditible = deposit.status === 'pending' || deposit.status === 'expired';
       if (!creditible) {
+        await tx
+          .update(deposits)
+          .set({
+            status: 'requires_review',
+            txHash: deposit.txHash ?? transfer.txHash,
+            fromAddress: transfer.fromAddress,
+            updatedAt: new Date(),
+          })
+          .where(eq(deposits.id, deposit.id));
+        await this.markIncoming(tx, existing.id, {
+          status: 'requires_review',
+          reason: 'deposit_not_creditible',
+          matchedDepositId: deposit.id,
+          matchedUserId: deposit.userId,
+        });
+        return false;
+      }
+
+      if (deposit.txHash && deposit.txHash !== transfer.txHash) {
+        await this.markIncoming(tx, existing.id, {
+          status: 'unmatched',
+          reason: 'duplicate_memo',
+          matchedDepositId: deposit.id,
+          matchedUserId: deposit.userId,
+        });
+        return false;
+      }
+
+      const [dup] = await tx.select({ id: deposits.id }).from(deposits).where(eq(deposits.txHash, transfer.txHash)).limit(1);
+      if (dup && dup.id !== deposit.id) {
+        await this.markIncoming(tx, existing.id, {
+          status: 'unmatched',
+          reason: 'tx_hash_conflict',
+          matchedDepositId: deposit.id,
+          matchedUserId: deposit.userId,
+        });
+        return false;
+      }
+
+      if (transfer.amountNanotons !== deposit.amountNanotons) {
         await tx
           .update(deposits)
           .set({
@@ -312,11 +407,14 @@ export class WalletService {
             updatedAt: new Date(),
           })
           .where(eq(deposits.id, deposit.id));
+        await this.markIncoming(tx, existing.id, {
+          status: 'requires_review',
+          reason: 'amount_mismatch',
+          matchedDepositId: deposit.id,
+          matchedUserId: deposit.userId,
+        });
         return false;
       }
-
-      const [dup] = await tx.select({ id: deposits.id }).from(deposits).where(eq(deposits.txHash, transfer.txHash)).limit(1);
-      if (dup && dup.id !== deposit.id) return false;
 
       const limits = await this.readLimits();
       if (transfer.amountNanotons < limits.minDeposit) {
@@ -329,39 +427,35 @@ export class WalletService {
             updatedAt: new Date(),
           })
           .where(eq(deposits.id, deposit.id));
+        await this.markIncoming(tx, existing.id, {
+          status: 'requires_review',
+          reason: 'below_min',
+          matchedDepositId: deposit.id,
+          matchedUserId: deposit.userId,
+        });
         return false;
       }
 
-      await this.ledger.ensureUserWallet(tx, deposit.userId);
-      const wallet = await this.ledger.lockWallet(tx, deposit.userId);
-      const pendingExternal = await this.ledger.getSystemAccount(tx, TON_PENDING_EXTERNAL_CODE);
-
-      const credited = transfer.amountNanotons;
-      const posting = await this.ledger.post(tx, {
+      const posting = await this.creditUserFromIncoming(tx, {
+        userId: deposit.userId,
+        amount: transfer.amountNanotons,
         businessRef: `ton:deposit:${transfer.txHash}`,
         entryType: 'deposit_credit',
         metadata: {
           user_id: deposit.userId,
           deposit_id: deposit.id,
           memo,
-          amount_nanotons: nanotonsToString(credited),
+          amount_nanotons: nanotonsToString(transfer.amountNanotons),
           tx_hash: transfer.txHash,
         },
-        lines: [
-          { accountId: pendingExternal.id, debit: credited, credit: 0n },
-          { accountId: wallet.availableAccountId, debit: 0n, credit: credited },
-        ],
+        alreadyCredited: Boolean(deposit.ledgerTransactionId),
       });
-
-      if (!deposit.ledgerTransactionId) {
-        await this.ledger.applyWalletDelta(tx, deposit.userId, credited, 0n);
-      }
 
       await tx
         .update(deposits)
         .set({
           status: 'confirmed',
-          creditedNanotons: credited,
+          creditedNanotons: transfer.amountNanotons,
           txHash: transfer.txHash,
           fromAddress: transfer.fromAddress,
           ledgerTransactionId: posting.transactionId,
@@ -374,12 +468,21 @@ export class WalletService {
         .update(walletOperations)
         .set({
           status: 'success',
-          deltaAvailableNanotons: credited,
+          deltaAvailableNanotons: transfer.amountNanotons,
           updatedAt: new Date(),
         })
         .where(eq(walletOperations.depositId, deposit.id));
 
-      const creditedLabel = formatTonFromNanotons(credited);
+      await this.markIncoming(tx, existing.id, {
+        status: 'credited',
+        reason: null,
+        matchedDepositId: deposit.id,
+        matchedUserId: deposit.userId,
+        creditedUserId: deposit.userId,
+        ledgerTransactionId: posting.transactionId,
+      });
+
+      const creditedLabel = formatTonFromNanotons(transfer.amountNanotons);
       await this.notifications?.enqueue(tx, {
         userId: deposit.userId,
         kind: 'wallet',
@@ -392,6 +495,173 @@ export class WalletService {
       });
 
       return true;
+    });
+  }
+
+  async listUnmatchedIncoming(limit = 50) {
+    const rows = await this.db
+      .select()
+      .from(tonIncomingTransfers)
+      .where(sql`${tonIncomingTransfers.status} in ('unmatched', 'requires_review')`)
+      .orderBy(desc(tonIncomingTransfers.createdAt))
+      .limit(limit);
+    return rows.map((row) => this.serializeIncoming(row));
+  }
+
+  async creditUnmatchedIncoming(input: {
+    incomingId: string;
+    userId: string;
+    adminUserId: string;
+    reason: string;
+  }) {
+    return this.db.transaction(async (tx) => {
+      const [row] = await tx
+        .select()
+        .from(tonIncomingTransfers)
+        .where(eq(tonIncomingTransfers.id, input.incomingId))
+        .for('update')
+        .limit(1);
+      if (!row) {
+        throw new ApiException(404, 'HTTP_ERROR', 'Входящий перевод не найден.');
+      }
+      if (row.status === 'credited' || row.status === 'credited_manual') {
+        return this.serializeIncoming(row);
+      }
+      if (row.status !== 'unmatched' && row.status !== 'requires_review') {
+        throw new ApiException(409, 'INVALID_STATE', 'Этот перевод уже разобран.');
+      }
+      if (row.bounced) {
+        throw new ApiException(409, 'INVALID_STATE', 'Bounced-перевод нельзя зачислять: средства не остались у платформы.');
+      }
+      const [user] = await tx.select().from(users).where(eq(users.id, input.userId)).limit(1);
+      if (!user) {
+        throw new ApiException(404, 'HTTP_ERROR', 'Пользователь для зачисления не найден.');
+      }
+
+      const posting = await this.creditUserFromIncoming(tx, {
+        userId: input.userId,
+        amount: row.amountNanotons,
+        businessRef: `ton:deposit:manual:${row.txHash}`,
+        entryType: 'deposit_credit_manual',
+        metadata: {
+          user_id: input.userId,
+          incoming_id: row.id,
+          tx_hash: row.txHash,
+          reason: input.reason,
+          amount_nanotons: nanotonsToString(row.amountNanotons),
+        },
+        alreadyCredited: false,
+      });
+
+      let closedMatchedDeposit = false;
+      if (row.matchedDepositId) {
+        const [deposit] = await tx
+          .select()
+          .from(deposits)
+          .where(eq(deposits.id, row.matchedDepositId))
+          .for('update')
+          .limit(1);
+        if (
+          deposit &&
+          deposit.status !== 'confirmed' &&
+          !deposit.ledgerTransactionId &&
+          (!deposit.txHash || deposit.txHash === row.txHash)
+        ) {
+          await tx
+            .update(deposits)
+            .set({
+              status: 'confirmed',
+              creditedNanotons: row.amountNanotons,
+              txHash: row.txHash,
+              fromAddress: row.fromAddress,
+              ledgerTransactionId: posting.transactionId,
+              confirmedAt: new Date(),
+              updatedAt: new Date(),
+            })
+            .where(eq(deposits.id, deposit.id));
+          await tx
+            .update(walletOperations)
+            .set({
+              status: 'success',
+              deltaAvailableNanotons: row.amountNanotons,
+              updatedAt: new Date(),
+            })
+            .where(eq(walletOperations.depositId, deposit.id));
+          closedMatchedDeposit = true;
+        }
+      }
+
+      if (!closedMatchedDeposit) {
+        await tx.insert(walletOperations).values({
+          userId: input.userId,
+          kind: 'deposit',
+          title: 'Ручное зачисление TON',
+          deltaAvailableNanotons: row.amountNanotons,
+          deltaLockedNanotons: 0n,
+          status: 'success',
+          reference: row.txHash,
+        });
+      }
+
+      const [updated] = await tx
+        .update(tonIncomingTransfers)
+        .set({
+          status: 'credited_manual',
+          creditedUserId: input.userId,
+          ledgerTransactionId: posting.transactionId,
+          reviewNote: input.reason,
+          reviewedByAdminId: input.adminUserId,
+          reviewedAt: new Date(),
+          updatedAt: new Date(),
+        })
+        .where(eq(tonIncomingTransfers.id, row.id))
+        .returning();
+
+      const creditedLabel = formatTonFromNanotons(row.amountNanotons);
+      await this.notifications?.enqueue(tx, {
+        userId: input.userId,
+        kind: 'wallet',
+        title: 'Пополнение TON зачислено',
+        preview: `${creditedLabel} доступны на балансе`,
+        body: `Финансы вручную зачислили входящий перевод после проверки. На баланс поступило ${creditedLabel}.`,
+        businessRef: `notify:deposit:manual:${row.id}`,
+        deepLink: { type: 'wallet' },
+        metaLabel: creditedLabel,
+      });
+
+      return this.serializeIncoming(updated);
+    });
+  }
+
+  async markUnmatchedRefund(input: { incomingId: string; adminUserId: string; reason: string }) {
+    return this.db.transaction(async (tx) => {
+      const [row] = await tx
+        .select()
+        .from(tonIncomingTransfers)
+        .where(eq(tonIncomingTransfers.id, input.incomingId))
+        .for('update')
+        .limit(1);
+      if (!row) {
+        throw new ApiException(404, 'HTTP_ERROR', 'Входящий перевод не найден.');
+      }
+      if (row.status === 'marked_refund') {
+        return this.serializeIncoming(row);
+      }
+      if (row.status !== 'unmatched' && row.status !== 'requires_review') {
+        throw new ApiException(409, 'INVALID_STATE', 'Этот перевод уже разобран.');
+      }
+      const [updated] = await tx
+        .update(tonIncomingTransfers)
+        .set({
+          status: 'marked_refund',
+          reviewNote: input.reason,
+          reviewedByAdminId: input.adminUserId,
+          reviewedAt: new Date(),
+          updatedAt: new Date(),
+        })
+        .where(eq(tonIncomingTransfers.id, row.id))
+        .returning();
+      return this.serializeIncoming(updated);
     });
   }
 
@@ -424,6 +694,18 @@ export class WalletService {
       )
       .returning();
     return claimed ?? null;
+  }
+
+  async markWithdrawalNeedsReview(withdrawalId: string, reason: string) {
+    await this.db
+      .update(withdrawals)
+      .set({ status: 'requires_review', lastError: reason, updatedAt: new Date() })
+      .where(
+        and(
+          eq(withdrawals.id, withdrawalId),
+          sql`${withdrawals.status} in ('submitted', 'requires_review')`,
+        ),
+      );
   }
 
   async markWithdrawalSubmitted(
@@ -566,6 +848,117 @@ export class WalletService {
         metaLabel: amountLabel,
       });
     });
+  }
+
+  private async lockIncoming(tx: DbTransaction, transfer: IncomingTonTransfer) {
+    const [existing] = await tx
+      .select()
+      .from(tonIncomingTransfers)
+      .where(eq(tonIncomingTransfers.txHash, transfer.txHash))
+      .for('update')
+      .limit(1);
+    if (existing) return existing;
+    const [created] = await tx
+      .insert(tonIncomingTransfers)
+      .values({
+        txHash: transfer.txHash,
+        lt: transfer.lt ?? null,
+        depositAddress: this.chain.getDepositAddress() ?? transfer.toAddress,
+        fromAddress: transfer.fromAddress,
+        toAddress: transfer.toAddress,
+        amountNanotons: transfer.amountNanotons,
+        comment: transfer.comment,
+        utime: transfer.utime,
+        bounced: Boolean(transfer.bounced),
+        status: 'recorded',
+      })
+      .onConflictDoNothing({ target: tonIncomingTransfers.txHash })
+      .returning();
+    if (created) return created;
+    const [raced] = await tx
+      .select()
+      .from(tonIncomingTransfers)
+      .where(eq(tonIncomingTransfers.txHash, transfer.txHash))
+      .for('update')
+      .limit(1);
+    if (!raced) {
+      throw new ApiException(500, 'HTTP_ERROR', 'Не удалось зафиксировать входящий перевод.');
+    }
+    return raced;
+  }
+
+  private async markIncoming(
+    tx: DbTransaction,
+    id: string,
+    input: {
+      status: 'credited' | 'unmatched' | 'requires_review' | 'credited_manual' | 'marked_refund';
+      reason: string | null;
+      matchedDepositId?: string | null;
+      matchedUserId?: string | null;
+      creditedUserId?: string | null;
+      ledgerTransactionId?: string | null;
+    },
+  ) {
+    await tx
+      .update(tonIncomingTransfers)
+      .set({
+        status: input.status,
+        reason: input.reason,
+        matchedDepositId: input.matchedDepositId ?? null,
+        matchedUserId: input.matchedUserId ?? null,
+        creditedUserId: input.creditedUserId ?? null,
+        ledgerTransactionId: input.ledgerTransactionId ?? null,
+        updatedAt: new Date(),
+      })
+      .where(eq(tonIncomingTransfers.id, id));
+  }
+
+  private async creditUserFromIncoming(
+    tx: DbTransaction,
+    input: {
+      userId: string;
+      amount: bigint;
+      businessRef: string;
+      entryType: string;
+      metadata: Record<string, unknown>;
+      alreadyCredited: boolean;
+    },
+  ) {
+    await this.ledger.ensureUserWallet(tx, input.userId);
+    const wallet = await this.ledger.lockWallet(tx, input.userId);
+    const pendingExternal = await this.ledger.getSystemAccount(tx, TON_PENDING_EXTERNAL_CODE);
+    const posting = await this.ledger.post(tx, {
+      businessRef: input.businessRef,
+      entryType: input.entryType,
+      metadata: input.metadata,
+      lines: [
+        { accountId: pendingExternal.id, debit: input.amount, credit: 0n },
+        { accountId: wallet.availableAccountId, debit: 0n, credit: input.amount },
+      ],
+    });
+    if (!input.alreadyCredited && !posting.replayed) {
+      await this.ledger.applyWalletDelta(tx, input.userId, input.amount, 0n);
+    }
+    return posting;
+  }
+
+  serializeIncoming(row: typeof tonIncomingTransfers.$inferSelect) {
+    return {
+      id: row.id,
+      tx_hash: row.txHash,
+      amount_nanotons: nanotonsToString(row.amountNanotons),
+      comment: row.comment,
+      from_address: row.fromAddress,
+      to_address: row.toAddress,
+      status: row.status,
+      reason: row.reason,
+      bounced: row.bounced,
+      matched_deposit_id: row.matchedDepositId,
+      matched_user_id: row.matchedUserId,
+      credited_user_id: row.creditedUserId,
+      review_note: row.reviewNote,
+      created_at: row.createdAt.toISOString(),
+    };
   }
 
   async ensureWallet(userId: string) {
