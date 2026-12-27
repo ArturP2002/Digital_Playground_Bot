@@ -4,15 +4,13 @@ import {
   PrimaryButton,
   ScreenHeader,
 } from '../../components/ui';
+import { useRocketSession } from '../../components/rocket/RocketProvider';
 import {
-  demoRocketCashout,
   demoRocketTick,
   demoStartRocketRunning,
-  getOtherCashoutWeightsSum,
   getSelfRocketPlayer,
   type RocketHistoryItem,
   type RocketRound,
-  useDemoRocket,
 } from '../../data/demoRocket';
 import { formatTonLabel } from '../../lib/nanotons';
 import {
@@ -20,6 +18,7 @@ import {
   computeRocketPool,
   estimatePayoutNanotons,
   formatMultiplierMilli,
+  multiplierAtElapsedMs,
   type MultiplierMilli,
 } from '../../lib/rocketMath';
 import { triggerHaptic } from '../../lib/telegram';
@@ -38,23 +37,34 @@ export function RocketActiveScreen({
   round: roundProp,
   onSettled,
 }: RocketActiveScreenProps) {
-  const rocket = useDemoRocket();
-  const round =
-    rocket.currentRound?.id === roundProp.id
-      ? rocket.currentRound
-      : roundProp;
-
+  const rocket = useRocketSession();
   const [multiplierMilli, setMultiplierMilli] = useState<MultiplierMilli>(1000);
-  const [elapsedMs, setElapsedMs] = useState(0);
   const [cashoutError, setCashoutError] = useState<string | null>(null);
+  const [trackedRound, setTrackedRound] = useState(roundProp);
   const notifiedRef = useRef(false);
+  const crashHoldRef = useRef<number | null>(null);
   const onSettledRef = useRef(onSettled);
   onSettledRef.current = onSettled;
+  const loadRound = rocket.loadRound;
+  const snapshotElapsedRef = useRef<{ elapsedMs: number; receivedAt: number } | null>(null);
+  const [elapsedAnchor, setElapsedAnchor] = useState<{ elapsedMs: number; receivedAt: number } | null>(
+    null,
+  );
+
+  const round =
+    rocket.round?.id === roundProp.id
+      ? rocket.round
+      : trackedRound.id === roundProp.id
+        ? trackedRound
+        : roundProp;
 
   const self = getSelfRocketPlayer(round);
   const cashedOut = self?.cashoutMultiplierMilli !== null && self !== null;
   const pool = computeRocketPool(round.bankNanotons);
-  const otherWeights = getOtherCashoutWeightsSum(round);
+  const otherWeights = round.players.reduce((sum, player) => {
+    if (player.isSelf || player.cashoutMultiplierMilli === null) return sum;
+    return sum + cashoutWeight(player.stakeNanotons, player.cashoutMultiplierMilli);
+  }, 0);
 
   const displayMilli = cashedOut
     ? (self!.cashoutMultiplierMilli as MultiplierMilli)
@@ -77,10 +87,24 @@ export function RocketActiveScreen({
     (p) => p.cashoutMultiplierMilli !== null,
   ).length;
 
-  // Сброс guard только при смене раунда (не при обновлении history после settle).
   useEffect(() => {
     notifiedRef.current = false;
-  }, [round.id]);
+    snapshotElapsedRef.current = null;
+    setElapsedAnchor(null);
+    setTrackedRound(roundProp);
+    return () => {
+      if (crashHoldRef.current !== null) window.clearTimeout(crashHoldRef.current);
+    };
+  }, [roundProp.id]);
+
+  useEffect(() => {
+    if (round.elapsedMs != null) {
+      const next = { elapsedMs: round.elapsedMs, receivedAt: Date.now() };
+      snapshotElapsedRef.current = next;
+      setElapsedAnchor(next);
+      if (round.multiplierMilli != null) setMultiplierMilli(round.multiplierMilli);
+    }
+  }, [round.elapsedMs, round.multiplierMilli, round.id]);
 
   useEffect(() => {
     const publish = (item: RocketHistoryItem) => {
@@ -90,75 +114,95 @@ export function RocketActiveScreen({
       onSettledRef.current(item);
     };
 
+    const schedulePublish = (item: RocketHistoryItem) => {
+      if (notifiedRef.current || crashHoldRef.current !== null) return;
+      crashHoldRef.current = window.setTimeout(() => {
+        crashHoldRef.current = null;
+        publish(item);
+      }, 900);
+    };
+
+    const histNow = rocket.history.find((h) => h.roundId === roundProp.id);
+    if (histNow) {
+      if (histNow.outcome === 'refund' && histNow.crashElapsedMs == null) {
+        publish(histNow);
+        return;
+      }
+      schedulePublish(histNow);
+    }
+
     if (round.status === 'settled') {
-      const hist = rocket.history.find((h) => h.roundId === round.id);
-      if (hist) publish(hist);
       return;
     }
 
-    if (round.status === 'locked') {
+    if (!rocket.live && round.status === 'locked') {
       demoStartRocketRunning();
     }
 
+    const tickMs = 100;
     const interval = window.setInterval(() => {
+      const hist = rocket.history.find((h) => h.roundId === roundProp.id);
+      if (hist) {
+        if (hist.outcome === 'refund' && hist.crashElapsedMs == null) {
+          publish(hist);
+          return;
+        }
+        schedulePublish(hist);
+        return;
+      }
+      if (rocket.live) {
+        const snap = snapshotElapsedRef.current;
+        const crashMs = round.fairness.crashElapsedMs;
+        const rawElapsed = snap
+          ? snap.elapsedMs + Math.max(0, Date.now() - snap.receivedAt)
+          : round.runningStartedAtMs
+            ? Math.max(0, Date.now() - round.runningStartedAtMs)
+            : 0;
+        const elapsed = crashMs != null ? Math.min(rawElapsed, crashMs) : rawElapsed;
+        setMultiplierMilli(multiplierAtElapsedMs(elapsed));
+        return;
+      }
       const tick = demoRocketTick();
-      setElapsedMs(tick.elapsedMs);
       setMultiplierMilli(tick.multiplierMilli);
       if (tick.justSettled) {
-        publish(tick.justSettled);
+        schedulePublish(tick.justSettled);
       }
-    }, 100);
+    }, tickMs);
 
-    const onHide = () => {
-      if (document.visibilityState === 'hidden') {
-        const tick = demoRocketTick();
-        if (tick.justSettled) publish(tick.justSettled);
-      }
-    };
-    document.addEventListener('visibilitychange', onHide);
+    const poll = rocket.live
+      ? window.setInterval(() => {
+          void loadRound(roundProp.id).then(setTrackedRound).catch(() => undefined);
+        }, 400)
+      : null;
 
     return () => {
       window.clearInterval(interval);
-      document.removeEventListener('visibilitychange', onHide);
+      if (poll) window.clearInterval(poll);
     };
-    // history намеренно не в deps: иначе settle перезапускал interval.
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- rocket.history только в fallback-эффекте
-  }, [round.id, round.status]);
-
-  // Fallback, если settle прошёл вне interval (visibility / unmount sibling).
-  useEffect(() => {
-    if (round.status !== 'settled' || notifiedRef.current) return;
-    const hist = rocket.history.find((h) => h.roundId === round.id);
-    if (hist) {
-      notifiedRef.current = true;
-      onSettledRef.current(hist);
-    }
-  }, [round.status, round.id, rocket.history]);
+  }, [
+    loadRound,
+    rocket.history,
+    rocket.live,
+    round.fairness.crashElapsedMs,
+    round.runningStartedAtMs,
+    round.status,
+    roundProp.id,
+  ]);
 
   const handleCashout = () => {
     setCashoutError(null);
     if (cashedOut) return;
-    // Живой elapsed, не stale state с прошлого тика.
-    const liveElapsed =
-      round.runningStartedAtMs !== null
-        ? Math.max(0, Date.now() - round.runningStartedAtMs)
-        : elapsedMs;
-    const result = demoRocketCashout(liveElapsed);
-    if (!result.ok) {
-      setCashoutError(
-        result.error === 'CRASHED'
-          ? 'Ракета уже остановилась'
-          : result.error === 'ALREADY_CASHOUT'
-            ? 'Фиксация уже сделана'
-            : 'Не удалось зафиксировать',
-      );
-      return;
-    }
-    triggerHaptic('medium');
+    void rocket
+      .cashout(roundProp.id)
+      .then(() => triggerHaptic('medium'))
+      .catch((err: unknown) => {
+        setCashoutError(err instanceof Error ? err.message : 'Не удалось зафиксировать');
+      });
   };
 
+  const settledHistory = rocket.history.find((h) => h.roundId === roundProp.id);
   const flightPhase: RocketFlightPhase =
-    round.status === 'settled' || round.status === 'settling'
+    round.status === 'settled' || round.status === 'settling' || Boolean(settledHistory)
       ? 'crashed'
       : round.status === 'running'
         ? 'running'
@@ -172,12 +216,13 @@ export function RocketActiveScreen({
         roundId={round.id}
         phase={flightPhase}
         startAtMs={round.runningStartedAtMs}
-        crashElapsedMs={round.fairness.crashElapsedMs}
+        elapsedMs={rocket.live ? (elapsedAnchor?.elapsedMs ?? round.elapsedMs ?? null) : null}
+        elapsedReceivedAtMs={rocket.live ? (elapsedAnchor?.receivedAt ?? null) : null}
+        crashElapsedMs={round.fairness.crashElapsedMs ?? settledHistory?.crashElapsedMs ?? null}
         multiplierMilli={displayMilli}
         cashedOut={cashedOut}
       />
 
-      {/* CTA сразу под диаграммой — без скролла во время полёта */}
       <div className="-mt-1 flex flex-col gap-2">
         <div className="flex items-end justify-between gap-3 px-0.5">
           <div className="min-w-0">

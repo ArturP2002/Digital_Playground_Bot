@@ -3,11 +3,15 @@ import { CurrentUser } from '../auth/current-user.decorator';
 import { SessionAuthGuard } from '../auth/auth.guard';
 import type { AuthenticatedUser } from '../auth/auth.service';
 import { ApiException, ok } from '../common/api';
+import { WalletService } from '../ton/wallet.service';
 import { UsersService } from './users.service';
 
 @Controller()
 export class MeController {
-  constructor(@Inject(UsersService) private readonly usersService: UsersService) {}
+  constructor(
+    @Inject(UsersService) private readonly usersService: UsersService,
+    @Inject(WalletService) private readonly walletService: WalletService,
+  ) {}
 
   @Get('me')
   @UseGuards(SessionAuthGuard)
@@ -18,6 +22,7 @@ export class MeController {
     }
 
     const { user, wallet } = profile;
+    const ton = await this.walletService.getBalances(current.id);
     return ok({
       id: user.id,
       telegram_id: user.telegramId,
@@ -30,6 +35,8 @@ export class MeController {
       is_premium: user.isPremium,
       wallet: {
         spk_balance: wallet?.balance ?? 0,
+        ton_available_nanotons: ton.ton.available_nanotons,
+        ton_locked_nanotons: ton.ton.locked_nanotons,
       },
     });
   }

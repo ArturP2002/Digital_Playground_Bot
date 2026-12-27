@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   GlassCard,
   PlayerAvatar,
@@ -6,11 +6,11 @@ import {
   ScreenHeader,
   StatusBadge,
 } from '../../components/ui';
+import { useDuelSession } from '../../components/duel/DuelProvider';
+import { useLiveWallet } from '../../components/wallet/WalletProvider';
 import {
   DUEL_STAKE_PRESETS_TON,
   MIN_DUEL_STAKE_NANOTONS,
-  demoJoinDuel,
-  useDemoDuel,
 } from '../../data/demoDuel';
 import { useDemoWallet } from '../../data/demoWallet';
 import { computeDuelPool, formatChancePercent, winChanceHundredths } from '../../lib/duelMath';
@@ -23,6 +23,7 @@ import { triggerHaptic } from '../../lib/telegram';
 
 export interface DuelJoinScreenProps {
   roomId: string;
+  invitationToken?: string | null;
   onBack: () => void;
   onJoined: () => void;
 }
@@ -30,17 +31,28 @@ export interface DuelJoinScreenProps {
 /**
  * Вход в публичную комнату: выбор своей ставки (может отличаться от создателя).
  */
-export function DuelJoinScreen({ roomId, onBack, onJoined }: DuelJoinScreenProps) {
-  const wallet = useDemoWallet();
-  const duel = useDemoDuel();
-  const room = duel.rooms.find((r) => r.id === roomId);
+export function DuelJoinScreen({ roomId, invitationToken = null, onBack, onJoined }: DuelJoinScreenProps) {
+  const duel = useDuelSession();
+  const liveWallet = useLiveWallet();
+  const demoWallet = useDemoWallet();
+  const availableNanotons = duel.live ? liveWallet.availableNanotons : demoWallet.availableNanotons;
+  const room =
+    duel.publicRooms.find((r) => r.id === roomId) ??
+    duel.myRooms.find((r) => r.id === roomId) ??
+    (duel.activeRoom?.id === roomId ? duel.activeRoom : null);
   const [amountInput, setAmountInput] = useState('1');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const amountNanotons = useMemo(() => parseTonInputToNanotons(amountInput), [amountInput]);
 
-  if (!room || room.status !== 'open') {
+  useEffect(() => {
+    if (room || !duel.live) return;
+    const loader = invitationToken ? duel.loadInvite(invitationToken) : duel.loadRoom(roomId);
+    void loader.catch(() => undefined);
+  }, [duel, invitationToken, room, roomId]);
+
+  if (!room || (room.status !== 'open' && room.status !== 'waiting')) {
     return (
       <div className="mx-auto max-w-[430px] px-4 pt-3">
         <ScreenHeader title="Войти в дуэль" onBack={onBack} />
@@ -68,25 +80,28 @@ export function DuelJoinScreen({ roomId, onBack, onJoined }: DuelJoinScreenProps
       setError('Минимум 1 TON');
       return;
     }
-    if (wallet.availableNanotons < amountNanotons) {
+    if (availableNanotons < amountNanotons) {
       setError('Недостаточно средств');
       return;
     }
     setBusy(true);
-    const result = demoJoinDuel(roomId, amountNanotons);
-    setBusy(false);
-    if (!result.ok) {
-      setError(
-        result.error === 'INSUFFICIENT_FUNDS'
-          ? 'Недостаточно средств'
-          : result.error === 'SELF_DUEL'
-            ? 'Нельзя играть против себя'
-            : 'Не удалось войти',
-      );
-      return;
-    }
-    triggerHaptic('medium');
-    onJoined();
+    void duel
+      .join(roomId, amountNanotons, invitationToken ?? room.invitationToken)
+      .then(() => {
+        triggerHaptic('medium');
+        onJoined();
+      })
+      .catch((err: unknown) => {
+        const message = err instanceof Error ? err.message : '';
+        setError(
+          message.includes('Недостаточно')
+            ? 'Недостаточно средств'
+            : message.includes('себя')
+              ? 'Нельзя играть против себя'
+              : 'Не удалось войти',
+        );
+      })
+      .finally(() => setBusy(false));
   };
 
   return (
@@ -142,7 +157,7 @@ export function DuelJoinScreen({ roomId, onBack, onJoined }: DuelJoinScreenProps
           aria-label="Ваша ставка TON"
         />
         <p className="mt-2 text-[12px] text-[#ADB2D5]">
-          Доступно {formatTonLabel(wallet.availableNanotons)}
+          Доступно {formatTonLabel(availableNanotons)}
         </p>
       </div>
 

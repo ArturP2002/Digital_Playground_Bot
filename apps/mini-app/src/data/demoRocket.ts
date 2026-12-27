@@ -78,6 +78,10 @@ export interface RocketRound {
   bankNanotons: number;
   /** Момент старта RUNNING (Date.now). */
   runningStartedAtMs: number | null;
+  /** Серверный elapsed на момент снимка. */
+  elapsedMs?: number | null;
+  multiplierMilli?: MultiplierMilli | null;
+  serverTimestampMs?: number | null;
   /** Демо-длительность до краша (скрыта до reveal; для тика храним отдельно). */
   settledAt: string | null;
   createdAt: string;
@@ -90,7 +94,7 @@ export interface RocketHistoryItem {
   bankNanotons: number;
   feeNanotons: number;
   prizeNanotons: number;
-  crashMultiplierMilli: MultiplierMilli;
+  crashMultiplierMilli: MultiplierMilli | null;
   /** Была ли фиксация до краша. */
   cashedOut: boolean;
   cashoutMultiplierMilli: MultiplierMilli | null;
@@ -100,8 +104,8 @@ export interface RocketHistoryItem {
   playersCount: number;
   cashoutsCount: number;
   commitHash: string;
-  secretSeed: string;
-  crashElapsedMs: number;
+  secretSeed: string | null;
+  crashElapsedMs: number | null;
   createdAt: string;
   timeLabel: string;
 }

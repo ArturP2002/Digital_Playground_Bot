@@ -13,6 +13,7 @@ export interface GamesScreenProps {
   /** Стартовый поток (например, вход с Главной в Дуэль / Ракету). */
   initialFlow?: GamesFlow;
   onFlowChange?: (flow: GamesFlow) => void;
+  duelInvite?: string | null;
 }
 
 /**
@@ -22,6 +23,7 @@ export function GamesScreen({
   onNavigateTab,
   initialFlow = 'catalog',
   onFlowChange,
+  duelInvite = null,
 }: GamesScreenProps) {
   const [flow, setFlow] = useState<GamesFlow>(initialFlow);
 
@@ -55,7 +57,7 @@ export function GamesScreen({
   }
 
   if (flow === 'duel') {
-    return <DuelScreen onExit={exitGameFlow} />;
+    return <DuelScreen onExit={exitGameFlow} initialInvite={duelInvite} />;
   }
 
   if (flow === 'ball') {

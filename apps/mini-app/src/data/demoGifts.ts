@@ -83,10 +83,11 @@ export interface DemoOffer {
 export interface DemoSwap {
   id: string;
   fromUserId: string;
+  toUserId?: string;
   fromDisplayName: string;
-  /** Gift, который предлагает контрагент. */
+  /** Gift, который предлагает инициатор обмена. */
   offeredGiftId: string;
-  /** Gift из вашего инвентаря, который просят. */
+  /** Gift, который инициатор просит взамен. */
   requestedGiftId: string;
   status: SwapStatus;
   createdAt: string;
@@ -142,7 +143,7 @@ export type DemoGiftsErrorCode =
 
 export type DemoGiftsResult<T> =
   | { ok: true; data: T }
-  | { ok: false; error: DemoGiftsErrorCode };
+  | { ok: false; error: DemoGiftsErrorCode; message?: string };
 
 export const GIFT_ERROR_LABELS: Record<DemoGiftsErrorCode, string> = {
   NOT_FOUND: 'Объект не найден',
@@ -508,6 +509,7 @@ function createSeedSwaps(): DemoSwap[] {
     {
       id: 'swap-1',
       fromUserId: 'seller-fox',
+      toUserId: DEMO_ME_USER_ID,
       fromDisplayName: 'CryptoFox',
       offeredGiftId: 'gift-sw-offer',
       requestedGiftId: 'gift-cc-2',
@@ -567,6 +569,7 @@ let state: DemoGiftsState = {
 let listingSeq = 10;
 let offerSeq = 10;
 let auctionSeq = 10;
+let swapSeq = 10;
 
 function setState(next: DemoGiftsState) {
   state = next;
@@ -1060,6 +1063,40 @@ export function demoDeclineOffer(offerId: string): DemoGiftsResult<DemoOffer> {
   return { ok: true, data: updated };
 }
 
+export function demoCreateSwap(
+  offeredGiftId: string,
+  requestedGiftId: string,
+): DemoGiftsResult<DemoSwap> {
+  const offered = state.gifts.find((g) => g.id === offeredGiftId);
+  const requested = state.gifts.find((g) => g.id === requestedGiftId);
+  if (!offered || !requested) return { ok: false, error: 'NOT_FOUND' };
+  if (offered.ownerId !== DEMO_ME_USER_ID) return { ok: false, error: 'NOT_OWNER' };
+  if (requested.ownerId === DEMO_ME_USER_ID) return { ok: false, error: 'SELF_TRADE' };
+  if (offered.status !== 'ACTIVE' || requested.status !== 'ACTIVE') {
+    return { ok: false, error: 'ITEM_LOCKED' };
+  }
+
+  swapSeq += 1;
+  const swap: DemoSwap = {
+    id: `swap-${swapSeq}`,
+    fromUserId: DEMO_ME_USER_ID,
+    toUserId: requested.ownerId,
+    fromDisplayName: 'Вы',
+    offeredGiftId,
+    requestedGiftId,
+    status: 'pending',
+    createdAt: new Date().toISOString(),
+  };
+  setState({
+    ...state,
+    swaps: [swap, ...state.swaps],
+    gifts: state.gifts.map((g) =>
+      g.id === offeredGiftId || g.id === requestedGiftId ? { ...g, status: 'SWAP' as const } : g,
+    ),
+  });
+  return { ok: true, data: swap };
+}
+
 /** Подтвердить обмен: атомарная смена владельцев двух Gift. */
 export function demoAcceptSwap(swapId: string): DemoGiftsResult<DemoSwap> {
   const swap = state.swaps.find((s) => s.id === swapId);
@@ -1109,7 +1146,9 @@ export function demoDeclineSwap(swapId: string): DemoGiftsResult<DemoSwap> {
     ...state,
     swaps: state.swaps.map((s) => (s.id === swapId ? updated : s)),
     gifts: state.gifts.map((g) =>
-      g.id === swap.offeredGiftId ? { ...g, status: 'ACTIVE' as const } : g,
+      g.id === swap.offeredGiftId || g.id === swap.requestedGiftId
+        ? { ...g, status: 'ACTIVE' as const }
+        : g,
     ),
   });
   const offered = state.gifts.find((g) => g.id === swap.offeredGiftId);

@@ -23,6 +23,7 @@ export default function FinancePage() {
   const [summary, setSummary] = useState<Summary | null>(null);
   const [ops, setOps] = useState<Op[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [detail, setDetail] = useState<Record<string, unknown> | null>(null);
 
   useEffect(() => {
     Promise.all([api.get<Summary>('/admin/finance/ton'), api.get<Op[]>('/admin/finance/ton/operations?limit=50')])
@@ -35,7 +36,7 @@ export default function FinancePage() {
 
   return (
     <div>
-      <PageHeader title="Финансы и операции" subtitle="Сводка TON в целых нанотоннах. Живой журнал проводок появится на следующих этапах." />
+      <PageHeader title="Финансы и операции" subtitle="Живые пополнения и выводы TON из ledger. Суммы в целых нанотоннах." />
       <ErrorBanner message={error} />
       {summary ? (
         <div className="mb-4 grid grid-cols-2 gap-4 xl:grid-cols-4">
@@ -59,7 +60,16 @@ export default function FinancePage() {
             </thead>
             <tbody>
               {ops.map((op) => (
-                <tr key={op.id}>
+                <tr
+                  key={op.id}
+                  onClick={() => {
+                    api
+                      .get<Record<string, unknown>>(`/admin/finance/ton/operations/${op.id}`)
+                      .then((result) => setDetail(result.data))
+                      .catch((err: Error) => setError(err.message));
+                  }}
+                  style={{ cursor: 'pointer' }}
+                >
                   <td>{labelRu(op.kind)}</td>
                   <td className="tabular">{formatNano(op.amount_nanotons)}</td>
                   <td>
@@ -73,6 +83,13 @@ export default function FinancePage() {
           </table>
         </div>
       </Card>
+      {detail ? (
+        <Card className="mt-4">
+          <div className="mb-2 text-sm font-bold">Связанные проводки</div>
+          <p className="mb-2 text-xs text-[var(--dp-text-muted)]">Ручной paid по депозиту поставить нельзя.</p>
+          <pre className="overflow-auto text-xs">{JSON.stringify(detail, null, 2)}</pre>
+        </Card>
+      ) : null}
     </div>
   );
 }

@@ -16,8 +16,8 @@ import {
   MARKETPLACE_FEE_LABEL,
   RARITY_COLORS,
   RARITY_LABELS,
-  useDemoGifts,
-} from '../../data/demoGifts';
+  useGiftsMarket,
+} from '../../data/giftsMarket';
 import { formatTonLabel } from '../../lib/nanotons';
 import { triggerHaptic } from '../../lib/telegram';
 
@@ -28,6 +28,7 @@ export interface GiftDetailScreenProps {
   onBuy: (listingId: string) => void;
   onSell: (giftId: string) => void;
   onOffer: (listingId: string) => void;
+  onSwap?: (giftId: string) => void;
 }
 
 /**
@@ -40,8 +41,9 @@ export function GiftDetailScreen({
   onBuy,
   onSell,
   onOffer,
+  onSwap,
 }: GiftDetailScreenProps) {
-  const state = useDemoGifts();
+  const state = useGiftsMarket();
   const gift = getGiftById(giftId, state);
   const listing =
     (listingId ? state.listings.find((l) => l.id === listingId) : null) ??
@@ -147,6 +149,18 @@ export function GiftDetailScreen({
             Сделать предложение
           </SecondaryButton>
         </div>
+      ) : null}
+
+      {!isMine && gift.status === 'ACTIVE' && onSwap ? (
+        <SecondaryButton
+          fullWidth
+          onClick={() => {
+            triggerHaptic('light');
+            onSwap(gift.id);
+          }}
+        >
+          Предложить обмен
+        </SecondaryButton>
       ) : null}
 
       {canSell ? (

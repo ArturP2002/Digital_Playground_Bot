@@ -7,9 +7,9 @@ import {
   listCatalogListings,
   setGiftFilters,
   toggleFavoriteGift,
-  useDemoGifts,
+  useGiftsMarket,
   type GiftQuickTag,
-} from '../../data/demoGifts';
+} from '../../data/giftsMarket';
 import { triggerHaptic } from '../../lib/telegram';
 import { GiftsSubNav, type GiftsHubTab } from './GiftsSubNav';
 
@@ -36,7 +36,7 @@ export function GiftsCatalogScreen({
   onOpenListing,
   onOpenWallet,
 }: GiftsCatalogScreenProps) {
-  const giftsState = useDemoGifts();
+  const giftsState = useGiftsMarket();
   const rows = listCatalogListings(giftsState);
   const { filters, favoriteGiftIds } = giftsState;
 

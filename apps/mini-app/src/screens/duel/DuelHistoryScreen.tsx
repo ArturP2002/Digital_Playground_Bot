@@ -1,13 +1,14 @@
 import { Shield } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   GlassCard,
   ScreenHeader,
   StatusBadge,
 } from '../../components/ui';
+import { useDuelSession } from '../../components/duel/DuelProvider';
 import {
   getDuelFairness,
-  useDemoDuel,
+  type DuelFairness,
   type DuelHistoryItem,
 } from '../../data/demoDuel';
 import { formatTonLabel } from '../../lib/nanotons';
@@ -26,15 +27,51 @@ export function DuelHistoryScreen({
   onBack,
   initialFairnessRoomId = null,
 }: DuelHistoryScreenProps) {
-  const { history } = useDemoDuel();
+  const duel = useDuelSession();
+  const history = duel.history;
   const [fairnessRoomId, setFairnessRoomId] = useState<string | null>(
     initialFairnessRoomId,
   );
+  const [liveFairness, setLiveFairness] = useState<DuelFairness | null>(null);
 
-  const fairness = fairnessRoomId ? getDuelFairness(fairnessRoomId) : null;
+  const fairness = fairnessRoomId
+    ? duel.live
+      ? liveFairness
+      : getDuelFairness(fairnessRoomId)
+    : null;
   const fairnessItem = fairnessRoomId
     ? history.find((h) => h.roomId === fairnessRoomId)
     : null;
+
+  useEffect(() => {
+    setLiveFairness(null);
+    if (!fairnessRoomId || !duel.live) return;
+    const item = history.find((h) => h.roomId === fairnessRoomId);
+    if (!item?.roundId) return;
+    void duel
+      .fairnessFor({
+        id: item.roomId,
+        visibility: 'public',
+        status: 'settled',
+        invitationToken: null,
+        creator: { id: 'x', displayName: '', stakeNanotons: 1, confirmed: true, isSelf: true },
+        opponent: null,
+        fairness: {
+          commitHash: item.commitHash,
+          roundNonce: item.roomId,
+          rulesVersion: '',
+          secretSeed: item.secretSeed,
+          roll: item.roll,
+        },
+        winnerSide: null,
+        settledAt: item.createdAt,
+        createdAt: item.createdAt,
+        roundId: item.roundId,
+      })
+      .then((data) => {
+        if (data) setLiveFairness(data);
+      });
+  }, [duel, fairnessRoomId, history]);
 
   if (fairnessRoomId && fairness) {
     return (

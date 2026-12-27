@@ -26,6 +26,7 @@ export default function GamesPage() {
   const [overview, setOverview] = useState<Overview | null>(null);
   const [rounds, setRounds] = useState<RoundRow[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [detail, setDetail] = useState<Record<string, unknown> | null>(null);
 
   async function load() {
     const [ov, list] = await Promise.all([
@@ -55,7 +56,7 @@ export default function GamesPage() {
     <div>
       <PageHeader
         title="Игровые раунды"
-        subtitle="Сводка по Ракете, Дуэли и Игре с шаром. Исход раунда нельзя назначить вручную."
+        subtitle="Живые дуэли, Ракета и Игра с шаром. Исход раунда нельзя назначить вручную."
       />
       <ErrorBanner message={error} />
       <div className="mb-4 grid grid-cols-1 gap-4 lg:grid-cols-3">
@@ -99,7 +100,16 @@ export default function GamesPage() {
             </thead>
             <tbody>
               {rounds.map((round) => (
-                <tr key={round.id}>
+                <tr
+                  key={round.id}
+                  onClick={() => {
+                    api
+                      .get<Record<string, unknown>>(`/admin/games/rounds/${round.id}`)
+                      .then((result) => setDetail(result.data))
+                      .catch((err: Error) => setError(err.message));
+                  }}
+                  style={{ cursor: 'pointer' }}
+                >
                   <td>{round.public_code}</td>
                   <td>{labelRu(round.game)}</td>
                   <td>
@@ -115,6 +125,15 @@ export default function GamesPage() {
           </table>
         </div>
       </Card>
+      {detail ? (
+        <Card className="mt-4">
+          <div className="mb-2 text-sm font-bold">Расследование раунда</div>
+          <p className="mb-2 text-xs text-[var(--dp-text-muted)]">
+            Победителя назначить нельзя. Ниже ставки, расчёт и связанные проводки ledger.
+          </p>
+          <pre className="overflow-auto text-xs">{JSON.stringify(detail, null, 2)}</pre>
+        </Card>
+      ) : null}
     </div>
   );
 }

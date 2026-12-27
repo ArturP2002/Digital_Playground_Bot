@@ -11,7 +11,8 @@ import { GiftSellScreen } from './gifts/GiftSellScreen';
 import { GiftsCatalogScreen } from './gifts/GiftsCatalogScreen';
 import { GiftsFiltersScreen } from './gifts/GiftsFiltersScreen';
 import type { GiftsHubTab } from './gifts/GiftsSubNav';
-import { demoBumpListingViews, getListingById, getDemoGiftsSnapshot } from '../data/demoGifts';
+import { demoBumpListingViews } from '../data/demoGifts';
+import { getListingById, getGiftsMarketSnapshot, isGiftsLive } from '../data/giftsMarket';
 
 export type GiftsSection =
   | 'catalog'
@@ -46,6 +47,7 @@ export function GiftsScreen({
   const [giftId, setGiftId] = useState<string | null>(null);
   const [auctionId, setAuctionId] = useState<string | null>(null);
   const [offerListingId, setOfferListingId] = useState<string | null>(null);
+  const [swapGiftId, setSwapGiftId] = useState<string | null>(null);
 
   useEffect(() => {
     setSection(initialSection);
@@ -66,6 +68,7 @@ export function GiftsScreen({
     setGiftId(null);
     setAuctionId(null);
     setOfferListingId(null);
+    setSwapGiftId(null);
     if (tab === 'catalog') setSection('catalog');
     else if (tab === 'inventory') setSection('inventory');
     else if (tab === 'auctions') setSection('auctions');
@@ -129,8 +132,8 @@ export function GiftsScreen({
   }, [isHub, section, listingId, giftId, offerListingId]);
 
   const openListingDetail = (id: string) => {
-    demoBumpListingViews(id);
-    const listing = getListingById(id, getDemoGiftsSnapshot());
+    if (!isGiftsLive()) demoBumpListingViews(id);
+    const listing = getListingById(id, getGiftsMarketSnapshot());
     setListingId(id);
     setGiftId(listing?.giftId ?? null);
     setSection('detail');
@@ -169,6 +172,12 @@ export function GiftsScreen({
         onOffer={(id) => {
           setOfferListingId(id);
           setListingId(id);
+          setSwapGiftId(null);
+          setSection('offer');
+        }}
+        onSwap={(id) => {
+          setSwapGiftId(id);
+          setOfferListingId(null);
           setSection('offer');
         }}
       />
@@ -210,9 +219,10 @@ export function GiftsScreen({
     return (
       <GiftOfferSwapScreen
         listingId={offerListingId}
+        requestedGiftId={swapGiftId}
         onBack={() => {
           triggerHaptic('light');
-          if (offerListingId && giftId) setSection('detail');
+          if ((offerListingId || swapGiftId) && giftId) setSection('detail');
           else setSection('listings');
         }}
       />
@@ -285,6 +295,7 @@ export function GiftsScreen({
         onOpenListing={openListingDetail}
         onOpenOffers={() => {
           setOfferListingId(null);
+    setSwapGiftId(null);
           setSection('offer');
         }}
         onSellFromInventory={() => goHub('inventory')}

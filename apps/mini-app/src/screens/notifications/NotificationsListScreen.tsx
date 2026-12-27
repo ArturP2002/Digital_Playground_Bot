@@ -7,13 +7,13 @@ import {
   ScreenHeader,
   SecondaryButton,
 } from '../../components/ui';
+import { type NotificationFilter } from '../../data/demoNotifications';
 import {
-  getUnreadNotificationsCount,
-  listDemoNotifications,
-  markAllNotificationsRead,
-  useDemoNotifications,
-  type NotificationFilter,
-} from '../../data/demoNotifications';
+  listAppNotifications,
+  markAllAppNotificationsRead,
+  refreshLiveNotifications,
+  useAppNotifications,
+} from '../../data/liveNotifications';
 import { triggerHaptic } from '../../lib/telegram';
 
 export interface NotificationsListScreenProps {
@@ -37,13 +37,13 @@ export function NotificationsListScreen({
   onBack,
   onOpenDetail,
 }: NotificationsListScreenProps) {
-  const snapshot = useDemoNotifications();
+  const snapshot = useAppNotifications();
   const [filter, setFilter] = useState<NotificationFilter>('all');
   const items = useMemo(
-    () => listDemoNotifications(filter, snapshot),
+    () => listAppNotifications(filter, snapshot.items),
     [filter, snapshot],
   );
-  const unread = getUnreadNotificationsCount(snapshot);
+  const unread = snapshot.unread;
 
   return (
     <div className="mx-auto flex w-full max-w-[430px] flex-col gap-3.5 px-4 pt-3 pb-4">
@@ -57,7 +57,7 @@ export function NotificationsListScreen({
               aria-label="Отметить все прочитанными"
               onClick={() => {
                 triggerHaptic('light');
-                markAllNotificationsRead();
+                void markAllAppNotificationsRead();
               }}
               className="flex h-11 items-center gap-1.5 rounded-full border border-[#7A4DFF]/35 bg-[#171B3E]/90 px-3 text-[12px] font-bold text-[#AEE1FF] cursor-pointer active:scale-95"
             >
@@ -69,10 +69,26 @@ export function NotificationsListScreen({
       />
 
       <p className="text-[12px] font-medium text-[#ADB2D5]">
-        {unread > 0
-          ? `Непрочитанных: ${unread}`
-          : 'Все уведомления прочитаны · демо'}
+        {snapshot.error
+          ? snapshot.error
+          : unread > 0
+            ? `Непрочитанных: ${unread}`
+            : snapshot.live
+              ? 'Все уведомления прочитаны'
+              : 'Все уведомления прочитаны · демо'}
       </p>
+
+      {snapshot.error ? (
+        <SecondaryButton
+          fullWidth
+          onClick={() => {
+            triggerHaptic('light');
+            void refreshLiveNotifications().catch(() => undefined);
+          }}
+        >
+          Повторить загрузку
+        </SecondaryButton>
+      ) : null}
 
       <div className="flex gap-2 overflow-x-auto pb-3">
         {FILTERS.map((item) => {
@@ -98,7 +114,7 @@ export function NotificationsListScreen({
         })}
       </div>
 
-      {items.length === 0 ? (
+      {snapshot.error && items.length === 0 ? null : items.length === 0 ? (
         <GlassCard className="mt-1 flex flex-col items-center gap-3 py-10 text-center">
           <p className="text-[15px] font-extrabold text-[#F8F9FF]">Пусто</p>
           <p className="max-w-[240px] text-[12px] leading-relaxed text-[#ADB2D5]">
@@ -135,7 +151,7 @@ export function NotificationsListScreen({
           fullWidth
           onClick={() => {
             triggerHaptic('light');
-            markAllNotificationsRead();
+            void markAllAppNotificationsRead();
           }}
         >
           Отметить все прочитанными

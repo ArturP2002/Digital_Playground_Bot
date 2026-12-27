@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { and, desc, eq, inArray, like, sql } from 'drizzle-orm';
 import { ApiException } from '../common/api';
 import { decodeCursor, encodeCursor, parseLimit, UUID_RE } from '../common/query';
@@ -23,6 +23,7 @@ import {
   TELEGRAM_STARS_CLIENT,
   type TelegramStarsClient,
 } from './telegram-stars.client';
+import { NotificationsService } from '../notifications/notifications.service';
 
 const PAYABLE_STATUSES = ['created', 'pending'] as const;
 const LATE_CREDIT_STATUSES = ['created', 'pending', 'cancelled', 'expired', 'failed', 'requires_review'] as const;
@@ -55,6 +56,7 @@ export class StarsService {
     @Inject(SpkLedgerService) private readonly ledger: SpkLedgerService,
     @Inject(UsersService) private readonly usersService: UsersService,
     @Inject(TELEGRAM_STARS_CLIENT) private readonly telegram: TelegramStarsClient,
+    @Optional() @Inject(NotificationsService) private readonly notifications?: NotificationsService,
   ) {}
 
   async createOrder(userId: string, packageId: string) {
@@ -396,6 +398,15 @@ export class StarsService {
         reason: input.reason,
         actor,
       });
+      await this.notifications?.enqueue(tx, {
+        userId: locked.userId,
+        kind: 'system',
+        title: 'Возврат Stars выполнен',
+        preview: `Заказ на ${locked.spkAmountSnapshot} SPARK возвращён`,
+        body: 'Stars возвращены. SPARK списаны отдельной проводкой refund_reversal. Если SPARK уже потрачены, заказ остаётся на проверке.',
+        businessRef: `notify:stars:refund:${locked.id}`,
+        deepLink: { type: 'spark' },
+      });
       return { order: this.toOrderDto(updated), replayed: false, requires_review: false };
     });
   }
@@ -584,6 +595,19 @@ export class StarsService {
       balance_after: posting.balanceAfter,
       replayed: posting.replayed,
     });
+
+    if (!posting.replayed) {
+      await this.notifications?.enqueue(tx, {
+        userId: order.userId,
+        kind: 'system',
+        title: 'SPARK начислены',
+        preview: `${order.spkAmountSnapshot} SPARK после оплаты Stars`,
+        body: `Оплата ${order.starsPriceSnapshot} Stars подтверждена сервером. На баланс зачислено ${order.spkAmountSnapshot} SPARK. SPARK покупается только за Telegram Stars.`,
+        businessRef: `notify:stars:paid:${order.id}`,
+        deepLink: { type: 'spark' },
+        metaLabel: `+${order.spkAmountSnapshot} SPK`,
+      });
+    }
 
     return {
       status: updated.status,

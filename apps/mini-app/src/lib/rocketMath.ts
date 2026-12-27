@@ -1,6 +1,7 @@
 /**
- * Математика Ракеты: целочисленные nanotons, комиссия 4%, веса по коэффициенту фиксации.
- * Выплата = доля призового фонда по весу, НЕ «ставка × множитель».
+ * Клиентская оценка Ракеты для demo и UI. Канонический расчёт — `apps/backend/src/games/math`.
+ * Целочисленные nanotons, комиссия 4%, веса по коэффициенту фиксации.
+ * Выплата = доля призового фонда по весу, не «ставка × множитель».
  */
 
 import { GAME_FEE_BPS } from './duelMath';
@@ -159,7 +160,8 @@ export function multiplierAtElapsedMs(elapsedMs: number): MultiplierMilli {
 }
 
 /** Формат «×1.50» из milli. */
-export function formatMultiplierMilli(milli: MultiplierMilli): string {
+export function formatMultiplierMilli(milli: MultiplierMilli | null | undefined): string {
+  if (milli == null) return '—';
   assertMultiplierMilli(milli);
   const whole = Math.floor(milli / 1000);
   const frac = String(milli % 1000).padStart(3, '0').replace(/0+$/, '') || '0';

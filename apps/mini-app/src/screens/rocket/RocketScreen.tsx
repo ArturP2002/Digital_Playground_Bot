@@ -1,13 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import {
-  demoClearSettledRocketRound,
-  demoEnsureOpenRocketRound,
-  demoSettleActiveRocketIfNeeded,
-  getCurrentRocketRound,
-  getSelfRocketPlayer,
-  useDemoRocket,
-  type RocketHistoryItem,
-} from '../../data/demoRocket';
+import { useRocketSession } from '../../components/rocket/RocketProvider';
+import { getSelfRocketPlayer, type RocketHistoryItem } from '../../data/demoRocket';
 import { setTelegramBackButton, triggerHaptic } from '../../lib/telegram';
 import { RocketAcceptedScreen } from './RocketAcceptedScreen';
 import { RocketActiveScreen } from './RocketActiveScreen';
@@ -28,30 +21,62 @@ export interface RocketScreenProps {
   onExit: () => void;
 }
 
-/** Счётчик монтирований — отличить StrictMode remount от реального unmount. */
-let rocketUnmountGen = 0;
-
 /**
  * Nested-роутер Ракеты (экраны 6–12) + Telegram BackButton.
  */
 export function RocketScreen({ onExit }: RocketScreenProps) {
-  const rocket = useDemoRocket();
+  const rocket = useRocketSession();
   const [section, setSection] = useState<RocketSection>('lobby');
   const [lastResult, setLastResult] = useState<RocketHistoryItem | null>(null);
+  const [playRound, setPlayRound] = useState(rocket.round);
 
-  const round = getCurrentRocketRound(rocket);
+  const round = playRound ?? rocket.round;
 
   useEffect(() => {
-    demoEnsureOpenRocketRound();
-  }, []);
+    if (section === 'lobby' || section === 'history') {
+      setPlayRound(null);
+      return;
+    }
+    if (section === 'result') {
+      return;
+    }
+    if (rocket.round && (!playRound || rocket.round.id === playRound.id)) {
+      setPlayRound(rocket.round);
+    }
+  }, [playRound, rocket.round, section]);
 
+  const loadRocketRound = rocket.loadRound;
+  const playRoundId = playRound?.id ?? null;
+  const playRoundStatus = playRound?.status ?? null;
+  useEffect(() => {
+    if (!playRoundId || !rocket.live) return;
+    if (section !== 'waiting' && section !== 'active' && section !== 'accepted') return;
+    if (rocket.round?.id === playRoundId) return;
+    if (playRoundStatus === 'settled' || playRoundStatus === 'cancelled') return;
+    let cancelled = false;
+    const pull = () => {
+      void loadRocketRound(playRoundId)
+        .then((next) => {
+          if (!cancelled) setPlayRound(next);
+        })
+        .catch(() => undefined);
+    };
+    pull();
+    const timer = window.setInterval(pull, 400);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [loadRocketRound, playRoundId, playRoundStatus, rocket.live, rocket.round?.id, section]);
+
+  const refreshRocket = rocket.refresh;
   const goLobby = useCallback(() => {
     triggerHaptic('light');
-    demoClearSettledRocketRound();
-    demoEnsureOpenRocketRound();
     setLastResult(null);
+    setPlayRound(null);
     setSection('lobby');
-  }, []);
+    void refreshRocket(true);
+  }, [refreshRocket]);
 
   const handleBack = useCallback(() => {
     if (section === 'lobby') {
@@ -59,7 +84,6 @@ export function RocketScreen({ onExit }: RocketScreenProps) {
       return;
     }
     if (section === 'active') {
-      // Во время полёта назад не уходим — ждём краш / settle.
       return;
     }
     if (section === 'result') {
@@ -90,9 +114,8 @@ export function RocketScreen({ onExit }: RocketScreenProps) {
     return setTelegramBackButton(true, handleBack);
   }, [section, onExit, handleBack]);
 
-  // Однократный resume при входе в поток, если уже в активном раунде.
   useEffect(() => {
-    const current = getCurrentRocketRound();
+    const current = rocket.round;
     if (!current) return;
     const self = getSelfRocketPlayer(current);
     if (!self) return;
@@ -104,20 +127,6 @@ export function RocketScreen({ onExit }: RocketScreenProps) {
       setSection('waiting');
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- только при монтировании
-  }, []);
-
-  // Уход с вкладки / размонтирование mid-flight → settle, не оставлять locked.
-  // Microtask + generation: StrictMode remount не должен досрочно крашить раунд.
-  useEffect(() => {
-    rocketUnmountGen += 1;
-    const gen = rocketUnmountGen;
-    return () => {
-      queueMicrotask(() => {
-        if (rocketUnmountGen === gen) {
-          demoSettleActiveRocketIfNeeded();
-        }
-      });
-    };
   }, []);
 
   if (section === 'accepted' && round) {

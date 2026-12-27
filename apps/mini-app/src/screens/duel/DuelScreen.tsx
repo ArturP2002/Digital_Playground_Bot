@@ -1,14 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import {
-  demoCancelDuel,
-  demoClearActiveDuel,
-  demoSetActiveDuelRoom,
-  demoSettleActiveMatchIfNeeded,
-  getActiveDuelRoom,
-  useDemoDuel,
-  type DuelHistoryItem,
-  type DuelVisibility,
-} from '../../data/demoDuel';
+import { useDuelSession } from '../../components/duel/DuelProvider';
+import { demoSettleActiveMatchIfNeeded, type DuelHistoryItem, type DuelVisibility } from '../../data/demoDuel';
 import { setTelegramBackButton, triggerHaptic } from '../../lib/telegram';
 import { DuelConfirmScreen } from './DuelConfirmScreen';
 import { DuelCreateScreen } from './DuelCreateScreen';
@@ -33,26 +25,49 @@ export type DuelSection =
 
 export interface DuelScreenProps {
   onExit: () => void;
+  initialInvite?: string | null;
 }
 
 /**
  * Nested-роутер Дуэли (экраны 13–20) + Telegram BackButton.
  */
-export function DuelScreen({ onExit }: DuelScreenProps) {
-  const duel = useDemoDuel();
+export function DuelScreen({ onExit, initialInvite = null }: DuelScreenProps) {
+  const duel = useDuelSession();
   const [section, setSection] = useState<DuelSection>('lobby');
   const [joinRoomId, setJoinRoomId] = useState<string | null>(null);
+  const [inviteToken, setInviteToken] = useState<string | null>(initialInvite);
   const [lastResult, setLastResult] = useState<DuelHistoryItem | null>(null);
 
-  const activeRoom = getActiveDuelRoom(duel);
+  const activeRoom = duel.activeRoom;
 
   const goLobby = useCallback(() => {
     triggerHaptic('light');
-    demoClearActiveDuel();
+    duel.setActive(null);
     setJoinRoomId(null);
+    setInviteToken(null);
     setLastResult(null);
     setSection('lobby');
-  }, []);
+  }, [duel]);
+
+  const cancelActive = useCallback(() => {
+    const room = activeRoom;
+    void (async () => {
+      if (
+        room &&
+        room.status !== 'settled' &&
+        room.status !== 'cancelled' &&
+        room.status !== 'running' &&
+        room.status !== 'locked'
+      ) {
+        try {
+          await duel.cancel(room.id);
+        } catch {
+          // Timeout or the other player may have already closed the room.
+        }
+      }
+      goLobby();
+    })();
+  }, [activeRoom, duel, goLobby]);
 
   const handleBack = useCallback(() => {
     if (section === 'lobby') {
@@ -60,7 +75,6 @@ export function DuelScreen({ onExit }: DuelScreenProps) {
       return;
     }
     if (section === 'play') {
-      // Во время матча назад блокируем уходом в лобби без settle — матч сам завершится.
       return;
     }
     if (section === 'result') {
@@ -71,16 +85,12 @@ export function DuelScreen({ onExit }: DuelScreenProps) {
       setSection('lobby');
       return;
     }
-    if (
-      section === 'private' ||
-      section === 'waiting' ||
-      section === 'confirm'
-    ) {
-      goLobby();
+    if (section === 'private' || section === 'waiting' || section === 'confirm') {
+      cancelActive();
       return;
     }
     setSection('lobby');
-  }, [section, onExit, goLobby]);
+  }, [section, onExit, goLobby, cancelActive]);
 
   useEffect(() => {
     if (section === 'lobby') {
@@ -95,45 +105,69 @@ export function DuelScreen({ onExit }: DuelScreenProps) {
     return setTelegramBackButton(true, handleBack);
   }, [section, onExit, handleBack]);
 
-  // Если матч уже settled (например после visibilitychange), перейти к результату.
   useEffect(() => {
-    if (section !== 'play' || !activeRoom || activeRoom.status !== 'settled') return;
-    if (lastResult?.roomId === activeRoom.id) {
-      setSection('result');
+    if (!initialInvite) return;
+    let cancelled = false;
+    void duel
+      .loadInvite(initialInvite)
+      .then((room) => {
+        if (cancelled) return;
+        if (room.creator.isSelf) {
+          duel.setActive(room.id);
+          setSection(room.visibility === 'private' && !room.opponent ? 'private' : 'waiting');
+          return;
+        }
+        if (room.opponent?.isSelf) {
+          duel.setActive(room.id);
+          setSection(room.status === 'confirm' ? 'confirm' : room.status === 'running' || room.status === 'locked' ? 'play' : 'waiting');
+          return;
+        }
+        setInviteToken(initialInvite);
+        setJoinRoomId(room.id);
+        setSection('join');
+      })
+      .catch(() => {
+        if (!cancelled) setSection('lobby');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [duel, initialInvite]);
+
+  useEffect(() => {
+    if (!activeRoom) return;
+    if (
+      activeRoom.status === 'cancelled' &&
+      (section === 'waiting' || section === 'private' || section === 'confirm' || section === 'play')
+    ) {
+      goLobby();
       return;
     }
-    const hist = duel.history.find((h) => h.roomId === activeRoom.id);
-    if (hist) {
-      setLastResult(hist);
-      setSection('result');
+    if ((section === 'waiting' || section === 'private') && activeRoom.opponent) {
+      setSection('confirm');
     }
-  }, [section, activeRoom, lastResult, duel.history]);
+    if (section === 'confirm' && (activeRoom.status === 'running' || activeRoom.status === 'locked')) {
+      setSection('play');
+    }
+  }, [activeRoom, section, goLobby]);
 
-  // Уход с вкладки / размонтирование DuelScreen mid-match → settle, не оставлять locked.
-  // На StrictMode-remount в лобби активной running-комнаты ещё нет — no-op.
   useEffect(() => {
     return () => {
-      demoSettleActiveMatchIfNeeded();
+      if (!duel.live) demoSettleActiveMatchIfNeeded();
     };
-  }, []);
+  }, [duel.live]);
 
-  const cancelActive = () => {
-    if (activeRoom && activeRoom.status !== 'settled' && activeRoom.status !== 'cancelled') {
-      demoCancelDuel(activeRoom.id);
-    }
-    goLobby();
-  };
-
-  const resumeRoom = (roomId: string) => {
-    demoSetActiveDuelRoom(roomId);
-    const room = duel.rooms.find((r) => r.id === roomId);
-    if (!room) return;
+  const openRoomSection = (room: NonNullable<typeof activeRoom>) => {
     triggerHaptic('light');
+    if (room.status === 'cancelled') {
+      goLobby();
+      return;
+    }
     if (room.status === 'confirm') {
       setSection('confirm');
       return;
     }
-    if (room.visibility === 'private' && room.status === 'waiting' && !room.opponent) {
+    if (room.visibility === 'private' && (room.status === 'waiting' || room.status === 'open') && !room.opponent) {
       setSection('private');
       return;
     }
@@ -146,14 +180,24 @@ export function DuelScreen({ onExit }: DuelScreenProps) {
       return;
     }
     if (room.status === 'settled') {
-      const hist = duel.history.find((h) => h.roomId === roomId);
+      const hist = duel.history.find((h) => h.roomId === room.id);
       if (hist) {
         setLastResult(hist);
         setSection('result');
-      } else {
-        setSection('lobby');
+        return;
       }
     }
+    setSection('lobby');
+  };
+
+  const resumeRoom = (roomId: string) => {
+    duel.setActive(roomId);
+    const room = [...duel.myRooms, ...duel.publicRooms, activeRoom].find((item) => item?.id === roomId);
+    if (!room) {
+      void duel.loadRoom(roomId).then(openRoomSection).catch(() => undefined);
+      return;
+    }
+    openRoomSection(room);
   };
 
   if (section === 'create') {
@@ -171,6 +215,7 @@ export function DuelScreen({ onExit }: DuelScreenProps) {
     return (
       <DuelJoinScreen
         roomId={joinRoomId}
+        invitationToken={inviteToken}
         onBack={() => {
           setJoinRoomId(null);
           setSection('lobby');
@@ -184,7 +229,7 @@ export function DuelScreen({ onExit }: DuelScreenProps) {
     return (
       <DuelPrivateRoomScreen
         room={activeRoom}
-        onBack={goLobby}
+        onBack={cancelActive}
         onContinueWaiting={() => setSection('waiting')}
         onCancel={cancelActive}
       />
@@ -195,7 +240,7 @@ export function DuelScreen({ onExit }: DuelScreenProps) {
     return (
       <DuelWaitingScreen
         room={activeRoom}
-        onBack={goLobby}
+        onBack={cancelActive}
         onOpponentJoined={() => setSection('confirm')}
         onCancel={cancelActive}
       />
@@ -206,7 +251,7 @@ export function DuelScreen({ onExit }: DuelScreenProps) {
     return (
       <DuelConfirmScreen
         room={activeRoom}
-        onBack={goLobby}
+        onBack={cancelActive}
         onConfirmed={() => setSection('play')}
         onCancel={cancelActive}
       />
@@ -231,7 +276,7 @@ export function DuelScreen({ onExit }: DuelScreenProps) {
         room={activeRoom}
         historyItem={lastResult}
         onNewDuel={() => {
-          demoClearActiveDuel();
+          duel.setActive(null);
           setLastResult(null);
           setSection('create');
         }}
@@ -258,6 +303,7 @@ export function DuelScreen({ onExit }: DuelScreenProps) {
       onCreate={() => setSection('create')}
       onJoin={(roomId) => {
         setJoinRoomId(roomId);
+        setInviteToken(null);
         setSection('join');
       }}
       onOpenHistory={() => setSection('history')}

@@ -24,19 +24,19 @@
 | Роль | Что доступно |
 |---|---|
 | Super Admin | Все разделы, каталог, refund, настройки, админы |
-| Finance | Сводка, пользователи, TON read-model, SPARK, Stars refund, аудит |
-| Moderator | Пользователи, игры (просмотр + maintenance), Gifts read-model |
+| Finance | Сводка, пользователи, живые TON-операции, SPARK, Stars refund, аудит |
+| Moderator | Пользователи, игры (просмотр + maintenance), Gifts custody read-model |
 | Support | Сводка, пользователи, тикеты, просмотр SPARK/Stars |
 
 Support не делает refund. Moderator не корректирует SPARK и не видит TON-финансы.
 
 ## Разделы
 
-- **Сводка** — пользователи, оборот SPARK, оплаченные Stars, открытые тикеты.
+- **Сводка** — пользователи, оборот SPARK, оплаченные Stars, открытые тикеты, ошибки outbox/workers, заявки `requires_review` и расхождения ledger reconcile.
 - **Пользователи** — поиск, карточка, ограничение статуса.
-- **Игры** — read-model раундов Rocket/Duel/Ball, maintenance и остановка новых раундов. Исход раунда менять нельзя.
-- **Финансы и TON** — read-model операций. Живой TON ledger ещё не на backend.
-- **Подарки** — read-model с unique ID, без стака `x2`.
+- **Игры** — живые дуэли, Ракета и Шар из `game_rounds`, maintenance и остановка новых раундов. Клик по раунду открывает ставки, расчёт и связанные проводки; demo-раунд из `admin_game_rounds` открывается как read-model без назначения победителя. Исход раунда менять нельзя. Demo-строки появляются только после `npm run db:seed-demo`.
+- **Финансы и TON** — живые депозиты и выводы из ledger. Клик по операции показывает связанные проводки. Победителя назначить нельзя, ручной `paid` по депозиту отсутствует. Demo-строки `admin_ton_operations` больше не источник Finance.
+- **Подарки** — живой custody inventory с unique ID, без стака `x2`. Клик открывает депозиты, выводы и custody events; demo-подарок из `admin_gift_items` открывается как read-model без имитации transfer. Demo-подарки показываются только если живых записей ещё нет и был demo-seed. Успешный Telegram transfer админка не имитирует; недоступный API оставляет заявку в `MANUAL_REVIEW`.
 - **SPARK** — балансы, история, компенсационный credit/debit (сумма, причина, confirm). Суммы от порога `spk.admin_adjust_second_confirm_threshold` ждут второго администратора.
 - **Каталог SPARK** — создание и публикация пакетов и косметики. Уже созданный Stars-заказ хранит snapshot цены.
 - **Stars** — заказы, платежи, события webhook, refund. Вручную поставить `paid` и начислить SPK нельзя.

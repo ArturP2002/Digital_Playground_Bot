@@ -1,0 +1,65 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: playground
+          POSTGRES_PASSWORD: playground
+          POSTGRES_DB: digital_playground
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U playground -d digital_playground"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 12
+    env:
+      NODE_ENV: test
+      DATABASE_URL: postgres://playground:playground@localhost:5432/digital_playground
+      REDIS_URL: redis://localhost:6379
+      CORS_ORIGIN: http://localhost:5173,http://localhost:5175
+      BOT_TOKEN: ci-bot-token-for-hmac-tests
+      INTERNAL_API_TOKEN: ci-internal-api-token
+      STARS_REFUND_TOKEN: ci-stars-refund-token
+      ADMIN_TOTP_KEY: ci-admin-totp-key
+      ADMIN_CHALLENGE_SECRET: ci-admin-challenge-secret
+      ADMIN_SEED_PASSWORD: PlaygroundAdmin!2026
+      TON_NETWORK: testnet
+      TON_FAKE_CHAIN: "1"
+      TON_WORKERS_ENABLED: "0"
+      TON_DEPOSIT_ADDRESS: UQD2JCRqbBZA_GUNeIEeZDGh4u25hN9a4M4RU12GUkJjUbCm
+      STARS_RECONCILE_ENABLED: "0"
+      GAME_WORKERS_ENABLED: "0"
+      GIFT_WORKERS_ENABLED: "0"
+      NOTIFICATION_WORKERS_ENABLED: "0"
+      LEDGER_RECONCILE_ENABLED: "0"
+      SEED_DEMO: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run db:migrate
+      - run: npm test
+      - run: npm run build

@@ -16,6 +16,7 @@ interface GiftRow {
 export default function GiftsPage() {
   const [items, setItems] = useState<GiftRow[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [detail, setDetail] = useState<Record<string, unknown> | null>(null);
 
   useEffect(() => {
     api
@@ -43,7 +44,16 @@ export default function GiftsPage() {
             </thead>
             <tbody>
               {items.map((gift) => (
-                <tr key={gift.telegram_unique_id}>
+                <tr
+                  key={gift.telegram_unique_id}
+                  onClick={() => {
+                    api
+                      .get<Record<string, unknown>>(`/admin/gifts/${gift.id}`)
+                      .then((result) => setDetail(result.data))
+                      .catch((err: Error) => setError(err.message));
+                  }}
+                  style={{ cursor: 'pointer' }}
+                >
                   <td>{gift.telegram_unique_id}</td>
                   <td>{gift.title}</td>
                   <td>{gift.owner_display_name ?? '—'}</td>
@@ -58,6 +68,15 @@ export default function GiftsPage() {
           </table>
         </div>
       </Card>
+      {detail ? (
+        <Card className="mt-4">
+          <div className="mb-2 text-sm font-bold">Статусы custody</div>
+          <p className="mb-2 text-xs text-[var(--dp-text-muted)]">
+            Успешный Telegram transfer админка не имитирует. Недоступный API оставляет MANUAL_REVIEW.
+          </p>
+          <pre className="overflow-auto text-xs">{JSON.stringify(detail, null, 2)}</pre>
+        </Card>
+      ) : null}
     </div>
   );
 }

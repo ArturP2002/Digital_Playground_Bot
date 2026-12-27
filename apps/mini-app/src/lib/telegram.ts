@@ -119,6 +119,22 @@ export function getTelegramInitData(): string | null {
   return raw ? raw : null;
 }
 
+/** start_param из Telegram Mini App или query (`tgWebAppStartParam` / `startapp`). */
+export function getTelegramStartParam(): string | null {
+  const fromUnsafe = getTelegramWebApp()?.initDataUnsafe?.start_param?.trim();
+  if (fromUnsafe) return fromUnsafe;
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const fromQuery = params.get('tgWebAppStartParam') || params.get('startapp') || params.get('start_param');
+    if (fromQuery?.trim()) return fromQuery.trim();
+  } catch {
+    // ignore
+  }
+  const hash = window.location.hash.replace(/^#/, '').trim();
+  if (hash.startsWith('duel_') || hash.startsWith('n_')) return hash;
+  return null;
+}
+
 /**
  * Возвращает нормализованные данные пользователя Telegram или мок-профиль для локальной разработки.
  * После появления серверной сессии UI должен брать профиль из `/v1/me`.

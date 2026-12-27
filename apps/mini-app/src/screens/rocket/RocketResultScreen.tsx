@@ -34,6 +34,11 @@ export function RocketResultScreen({
   const outcome = historyItem.outcome;
   const won = outcome === 'win';
   const refund = outcome === 'refund';
+  const secretSeed = historyItem.secretSeed ?? round?.fairness.secretSeed ?? null;
+  const crashElapsedMs = historyItem.crashElapsedMs ?? round?.fairness.crashElapsedMs ?? null;
+  const crashMultiplierMilli =
+    historyItem.crashMultiplierMilli ?? round?.fairness.crashMultiplierMilli ?? null;
+  const commitHash = historyItem.commitHash || round?.fairness.commitHash || '';
 
   return (
     <div className="mx-auto flex w-full max-w-[430px] flex-col gap-4 px-4 pt-3 pb-4">
@@ -63,10 +68,13 @@ export function RocketResultScreen({
           {won ? 'Выплата!' : refund ? 'Возврат ставки' : 'Без выплаты'}
         </h2>
         <p className="mt-1 text-[13px] text-[#ADB2D5]">
-          Остановка на {formatMultiplierMilli(historyItem.crashMultiplierMilli)}
-          {historyItem.cashedOut && historyItem.cashoutMultiplierMilli
-            ? ` · ваш вес ${formatMultiplierMilli(historyItem.cashoutMultiplierMilli)}`
-            : ' · без фиксации'}
+          {refund && historyItem.crashElapsedMs == null
+            ? 'Раунд отменён до полёта'
+            : `Остановка на ${formatMultiplierMilli(historyItem.crashMultiplierMilli)}${
+                historyItem.cashedOut && historyItem.cashoutMultiplierMilli
+                  ? ` · ваш вес ${formatMultiplierMilli(historyItem.cashoutMultiplierMilli)}`
+                  : ' · без фиксации'
+              }`}
         </p>
         <p
           className={[
@@ -137,18 +145,16 @@ export function RocketResultScreen({
         а не гарантированный «ставка × множитель».
       </p>
 
-      {round?.fairness.secretSeed ? (
+      {secretSeed ? (
         <GlassCard className="!py-3">
           <p className="text-[12px] font-bold text-[#F8F9FF]">Честность (раскрытие)</p>
           <p className="mt-1 break-all font-mono text-[10px] text-[#AEE1FF]">
-            секрет: {round.fairness.secretSeed}
+            секрет: {secretSeed}
           </p>
           <p className="mt-1 break-all font-mono text-[10px] text-[#ADB2D5]">
-            остановка: {round.fairness.crashElapsedMs} мс ·{' '}
-            {round.fairness.crashMultiplierMilli
-              ? formatMultiplierMilli(round.fairness.crashMultiplierMilli)
-              : '—'}{' '}
-            · контрольная сумма фиксации: {round.fairness.commitHash}
+            остановка: {crashElapsedMs ?? '—'} мс ·{' '}
+            {crashMultiplierMilli ? formatMultiplierMilli(crashMultiplierMilli) : '—'}{' '}
+            · контрольная сумма фиксации: {commitHash}
           </p>
         </GlassCard>
       ) : null}

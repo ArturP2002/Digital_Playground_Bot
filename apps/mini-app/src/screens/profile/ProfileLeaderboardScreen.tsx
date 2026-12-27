@@ -1,10 +1,7 @@
 import { useState } from 'react';
 import { GlassCard, PlayerAvatar, ScreenHeader } from '../../components/ui';
-import {
-  DEMO_CURRENT_PLAYER_POINTS,
-  DEMO_LEADERBOARD,
-  type LeaderboardPeriod,
-} from '../../data/demoProfile';
+import { type LeaderboardPeriod } from '../../data/demoProfile';
+import { useProfileLeaderboard } from '../../data/liveProfile';
 import { triggerHaptic, type NormalizedTelegramUser } from '../../lib/telegram';
 
 export interface ProfileLeaderboardScreenProps {
@@ -37,10 +34,11 @@ export function ProfileLeaderboardScreen({
   onBack,
 }: ProfileLeaderboardScreenProps) {
   const [period, setPeriod] = useState<LeaderboardPeriod>('week');
-  const leaders = DEMO_LEADERBOARD[period];
+  const board = useProfileLeaderboard(period);
+  const leaders = board.leaders;
   const podium = leaders.slice(0, 3);
   const rest = leaders.slice(3);
-  const me = DEMO_CURRENT_PLAYER_POINTS[period];
+  const me = board.me;
   const podiumOrder = [podium[1], podium[0], podium[2]].filter(Boolean);
 
   return (
@@ -77,6 +75,11 @@ export function ProfileLeaderboardScreen({
         })}
       </div>
 
+      {leaders.length === 0 ? (
+        <GlassCard variant="default">
+          <p className="text-center text-[13px] text-[#ADB2D5]">Пока нет побед за выбранный период.</p>
+        </GlassCard>
+      ) : (
       <GlassCard variant="hero" className="px-3 py-4">
         <div className="flex items-end justify-between gap-2">
           {podiumOrder.map((player) => {
@@ -109,6 +112,7 @@ export function ProfileLeaderboardScreen({
           })}
         </div>
       </GlassCard>
+      )}
 
       <div className="flex flex-col gap-2.5">
         {rest.map((player) => (
@@ -142,7 +146,7 @@ export function ProfileLeaderboardScreen({
       >
         <div className="flex items-center gap-3">
           <span className="dp-tabular w-7 text-center text-[14px] font-extrabold text-[#FF4DCE]">
-            #{me.rank}
+            {me.rank > 0 ? `#${me.rank}` : '—'}
           </span>
           <PlayerAvatar name={displayName} photoUrl={user?.photoUrl} size="sm" />
           <div>

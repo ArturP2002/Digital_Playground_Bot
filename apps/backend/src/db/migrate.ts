@@ -1,18 +1,26 @@
 import path from 'node:path';
 import dotenv from 'dotenv';
 import { migrate } from 'drizzle-orm/postgres-js/migrator';
+import { applyResolvedConnectionEnv } from '../common/connections';
 import { createDb } from './client';
-import { seedPlatform } from './seed';
+import { resolveMigrationsFolder } from './migrations-folder';
+import { seedDemo, seedPlatform, shouldSeedDemo } from './seed';
 
 dotenv.config({ path: path.resolve(__dirname, '../../../../.env') });
 dotenv.config();
 
 async function main() {
+  applyResolvedConnectionEnv();
   const { db, sql } = createDb();
   try {
-    await migrate(db, { migrationsFolder: path.resolve(__dirname, '../../drizzle') });
+    await migrate(db, { migrationsFolder: resolveMigrationsFolder() });
     await seedPlatform(db);
-    console.log('Миграции и seed платформы применены.');
+    if (shouldSeedDemo()) {
+      await seedDemo(db);
+      console.log('Миграции, системный seed и demo-seed применены.');
+      return;
+    }
+    console.log('Миграции и системный seed платформы применены.');
   } finally {
     await sql.end({ timeout: 5 });
   }

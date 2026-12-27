@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { useBallSession } from '../../components/ball/BallProvider';
 import {
   GlassCard,
   PrimaryButton,
@@ -7,11 +8,8 @@ import {
 } from '../../components/ui';
 import {
   BALL_STAKE_PRESETS_TON,
-  demoPlaceBallStake,
   MIN_BALL_STAKE_PER_SECTOR_NANOTONS,
-  useDemoBall,
 } from '../../data/demoBall';
-import { useDemoWallet } from '../../data/demoWallet';
 import {
   BALL_SECTORS,
   computeBallPool,
@@ -36,8 +34,7 @@ export function BallSectorsScreen({
   onBack,
   onStakePlaced,
 }: BallSectorsScreenProps) {
-  const ball = useDemoBall();
-  const wallet = useDemoWallet();
+  const ball = useBallSession();
   const [selected, setSelected] = useState<BallSector[]>([1]);
   const [amountInput, setAmountInput] = useState('1');
   const [error, setError] = useState<string | null>(null);
@@ -54,11 +51,11 @@ export function BallSectorsScreen({
       : null;
 
   const poolPreview = useMemo(() => {
-    const jackpot = ball.currentRound?.jackpotInNanotons ?? ball.jackpotNanotons;
-    const existing = ball.currentRound?.newBetsNanotons ?? 0;
+    const jackpot = ball.round?.jackpotInNanotons ?? ball.jackpotNanotons;
+    const existing = ball.round?.newBetsNanotons ?? 0;
     const add = totalStake ?? 0;
     return computeBallPool(jackpot, existing + add);
-  }, [ball.currentRound, ball.jackpotNanotons, totalStake]);
+  }, [ball.jackpotNanotons, ball.round, totalStake]);
 
   const toggle = (sector: BallSector) => {
     triggerHaptic('light');
@@ -88,28 +85,22 @@ export function BallSectorsScreen({
       return;
     }
     const total = amountNanotons * selected.length;
-    if (wallet.availableNanotons < total) {
+    if (ball.availableNanotons < total) {
       setError('Недостаточно средств');
       return;
     }
 
     setSubmitting(true);
-    const result = demoPlaceBallStake(selected, amountNanotons);
-    setSubmitting(false);
-    if (!result.ok) {
-      setError(
-        result.error === 'INSUFFICIENT_FUNDS'
-          ? 'Недостаточно средств'
-          : result.error === 'ALREADY_JOINED'
-            ? 'Вы уже в этом раунде'
-            : result.error === 'NO_SECTORS'
-              ? 'Выберите сектора'
-              : 'Не удалось сделать ставку',
-      );
-      return;
-    }
-    triggerHaptic('medium');
-    onStakePlaced();
+    void ball
+      .placeStake(selected, amountNanotons)
+      .then(() => {
+        triggerHaptic('medium');
+        onStakePlaced();
+      })
+      .catch((err: unknown) => {
+        setError(err instanceof Error ? err.message : 'Не удалось сделать ставку');
+      })
+      .finally(() => setSubmitting(false));
   };
 
   return (
@@ -139,7 +130,7 @@ export function BallSectorsScreen({
         <p className="text-[12px] font-semibold text-[#ADB2D5]">
           Доступно{' '}
           <span className="dp-tabular font-extrabold text-[#00D1FF]">
-            {formatTonLabel(wallet.availableNanotons)}
+            {formatTonLabel(ball.availableNanotons)}
           </span>
         </p>
         <p className="mt-1 text-[12px] text-[#ADB2D5]">

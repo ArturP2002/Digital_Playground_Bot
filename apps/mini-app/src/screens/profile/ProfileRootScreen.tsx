@@ -2,7 +2,6 @@ import {
   Award,
   BarChart3,
   ChevronRight,
-  Crown,
   Flame,
   Gift,
   History,
@@ -17,7 +16,7 @@ import { ProfileAvatarStage } from '../../components/spark/ProfileAvatarStage';
 import { ProfileCosmetics } from '../../components/spark/ProfileCosmetics';
 import { useSpark } from '../../components/spark/SparkProvider';
 import { GlassCard, PlayerAvatar } from '../../components/ui';
-import { DEMO_PROFILE } from '../../data/demoProfile';
+import { useProfileStats } from '../../data/liveProfile';
 import { formatSpk } from '../../lib/sparkFormat';
 import type { NormalizedTelegramUser } from '../../lib/telegram';
 import { triggerHaptic } from '../../lib/telegram';
@@ -51,6 +50,7 @@ export function ProfileRootScreen({
   onOpenAdmin,
 }: ProfileRootScreenProps) {
   const spark = useSpark();
+  const stats = useProfileStats();
 
   return (
     <div className="mx-auto flex w-full max-w-[430px] flex-col gap-4 px-4 pt-3 pb-4">
@@ -76,25 +76,12 @@ export function ProfileRootScreen({
               size="xl"
               frameSlug={spark.equipped.avatar_frame?.slug}
             />
-            {!spark.equipped.animated_decoration && DEMO_PROFILE.isVipCosmetic && (
-              <span
-                aria-hidden="true"
-                className="absolute -bottom-0.5 -right-0.5 z-[3] flex h-6 w-6 items-center justify-center rounded-full border-2 border-[#0B0F24] bg-gradient-to-br from-[#FFD66B] to-[#FF8A3D] text-[#0B0F24]"
-              >
-                <Crown className="h-3.5 w-3.5" strokeWidth={2.5} />
-              </span>
-            )}
           </div>
         </ProfileAvatarStage>
 
         <h2 className="mt-3 text-[20px] font-extrabold text-[#F8F9FF]">{displayName}</h2>
         {spark.equipped.badge ? (
           <CosmeticBadge item={spark.equipped.badge} className="mt-1" />
-        ) : DEMO_PROFILE.isVipCosmetic ? (
-          <span className="mt-1 inline-flex items-center gap-1 rounded-full border border-[#FFC94A]/40 bg-[#FFC94A]/15 px-2.5 py-0.5 text-[11px] font-bold tracking-wide text-[#FFD66B]">
-            <Crown className="h-3 w-3" />
-            ВИП
-          </span>
         ) : null}
         </ProfileCosmetics>
 
@@ -102,21 +89,21 @@ export function ProfileRootScreen({
           <div className="flex flex-col items-center px-2">
             <Trophy className="h-4 w-4 text-[#FFC94A]" />
             <span className="dp-tabular mt-1 text-[16px] font-extrabold text-[#F8F9FF]">
-              #{DEMO_PROFILE.rank}
+              {stats.rank > 0 ? `#${stats.rank}` : '—'}
             </span>
             <span className="text-[11px] text-[#ADB2D5]">В рейтинге</span>
           </div>
           <div className="flex flex-col items-center px-2">
             <Flame className="h-4 w-4 text-[#FF9D42]" />
             <span className="dp-tabular mt-1 text-[16px] font-extrabold text-[#24E5B5]">
-              {DEMO_PROFILE.wins}
+              {stats.wins}
             </span>
             <span className="text-[11px] text-[#ADB2D5]">Побед</span>
           </div>
           <div className="flex flex-col items-center px-2">
             <X className="h-4 w-4 text-[#FF4D7E]" />
             <span className="dp-tabular mt-1 text-[16px] font-extrabold text-[#F8F9FF]">
-              {DEMO_PROFILE.losses}
+              {stats.losses}
             </span>
             <span className="text-[11px] text-[#ADB2D5]">Поражений</span>
           </div>

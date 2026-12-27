@@ -1,15 +1,38 @@
 import { Lock } from 'lucide-react';
+import { useDuelSession } from '../../components/duel/DuelProvider';
+import { useRocketSession } from '../../components/rocket/RocketProvider';
 import { GlassCard, ScreenHeader } from '../../components/ui';
-import { DEMO_ACHIEVEMENTS } from '../../data/demoProfile';
+import { achievementsFromStats, useProfileStats } from '../../data/liveProfile';
 
 export interface ProfileAchievementsScreenProps {
   onBack: () => void;
+}
+
+function rocketWinStreak(history: Array<{ outcome: string }>): number {
+  let best = 0;
+  let current = 0;
+  for (const item of [...history].reverse()) {
+    if (item.outcome === 'win') {
+      current += 1;
+      if (current > best) best = current;
+    } else {
+      current = 0;
+    }
+  }
+  return best;
 }
 
 /**
  * Достижения: прогресс, открытые и закрытые бейджи без обещания TON-бонусов.
  */
 export function ProfileAchievementsScreen({ onBack }: ProfileAchievementsScreenProps) {
+  const stats = useProfileStats();
+  const duel = useDuelSession();
+  const rocket = useRocketSession();
+  const duelWins = duel.live ? duel.history.filter((item) => item.outcome === 'win').length : stats.wins;
+  const rocketStreak = rocket.live ? rocketWinStreak(rocket.history) : stats.bestWinStreak;
+  const items = achievementsFromStats(stats, duelWins, rocketStreak);
+
   return (
     <div className="mx-auto flex w-full max-w-[430px] flex-col gap-4 px-4 pt-3 pb-4">
       <ScreenHeader title="Достижения" onBack={onBack} />
@@ -34,7 +57,7 @@ export function ProfileAchievementsScreen({ onBack }: ProfileAchievementsScreenP
       </div>
 
       <div className="flex flex-col gap-2.5">
-        {DEMO_ACHIEVEMENTS.map((item) => (
+        {items.map((item) => (
           <GlassCard
             key={item.id}
             variant={item.unlocked ? 'purple' : 'default'}

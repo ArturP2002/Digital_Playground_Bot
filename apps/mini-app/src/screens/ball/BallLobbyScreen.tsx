@@ -1,15 +1,12 @@
 import { CircleDot, History } from 'lucide-react';
 import { useEffect } from 'react';
+import { useBallSession } from '../../components/ball/BallProvider';
 import {
   GlassCard,
   PrimaryButton,
   ScreenHeader,
   StatusBadge,
 } from '../../components/ui';
-import {
-  demoEnsureOpenBallRound,
-  useDemoBall,
-} from '../../data/demoBall';
 import { formatTonLabel } from '../../lib/nanotons';
 import { computeBallPool } from '../../lib/ballMath';
 import { triggerHaptic } from '../../lib/telegram';
@@ -32,13 +29,14 @@ export function BallLobbyScreen({
   onResumeBetting,
   onResumeSpin,
 }: BallLobbyScreenProps) {
-  const ball = useDemoBall();
+  const ball = useBallSession();
+  const refreshBall = ball.refresh;
 
   useEffect(() => {
-    demoEnsureOpenBallRound();
-  }, []);
+    void refreshBall();
+  }, [refreshBall]);
 
-  const round = ball.currentRound;
+  const round = ball.round;
   const jackpot = ball.jackpotNanotons;
   const selfIn =
     round?.players.some((p) => p.isSelf) &&
@@ -133,6 +131,9 @@ export function BallLobbyScreen({
             {formatTonLabel(preview.prizeNanotons)}
           </p>
         ) : null}
+        <p className="mt-1 text-[12px] text-[#ADB2D5]">
+          Игроков {round?.players.length ?? 0} / мин. {ball.minPlayers}
+        </p>
       </GlassCard>
 
       <GlassCard className="!py-3">
@@ -143,6 +144,12 @@ export function BallLobbyScreen({
         </p>
       </GlassCard>
 
+      {ball.error ? (
+        <p className="text-[13px] font-semibold text-[#FF4D7E]" role="alert">
+          {ball.error}
+        </p>
+      ) : null}
+
       {selfIn ? (
         <PrimaryButton fullWidth size="lg" onClick={resume}>
           {round?.status === 'running' ? 'К вращению' : 'Продолжить раунд'}
@@ -151,6 +158,7 @@ export function BallLobbyScreen({
         <PrimaryButton
           fullWidth
           size="lg"
+          disabled={round !== null && round.status !== 'open'}
           onClick={() => {
             triggerHaptic('medium');
             onStart();

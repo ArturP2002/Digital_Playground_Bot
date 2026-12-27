@@ -4,18 +4,24 @@ import 'reflect-metadata';
 import { ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
+import { applyResolvedConnectionEnv } from './common/connections';
+import { resolveCorsOrigins } from './common/cors';
 import { ApiExceptionFilter } from './common/http-exception.filter';
 import { requestIdMiddleware } from './common/request-id.middleware';
+import { assertRuntimeConfig, resolveTrustProxyHops } from './common/runtime-config';
 
 dotenv.config({ path: path.resolve(__dirname, '../../../.env') });
 dotenv.config();
 
 async function bootstrap() {
-  if (!process.env.DATABASE_URL) {
-    throw new Error('Не задан DATABASE_URL');
-  }
+  applyResolvedConnectionEnv();
+  assertRuntimeConfig();
 
   const app = await NestFactory.create(AppModule);
+  const trustProxyHops = resolveTrustProxyHops();
+  if (trustProxyHops > 0) {
+    app.getHttpAdapter().getInstance().set('trust proxy', trustProxyHops);
+  }
 
   app.setGlobalPrefix('v1');
   app.use(requestIdMiddleware);
@@ -28,13 +34,8 @@ async function bootstrap() {
     }),
   );
 
-  const corsOrigins = process.env.CORS_ORIGIN
-    ? process.env.CORS_ORIGIN.split(',')
-        .map((origin) => origin.trim())
-        .filter(Boolean)
-    : true;
   app.enableCors({
-    origin: corsOrigins,
+    origin: resolveCorsOrigins(),
     credentials: true,
     allowedHeaders: [
       'Content-Type',

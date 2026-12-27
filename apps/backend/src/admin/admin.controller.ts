@@ -20,6 +20,7 @@ import { AdminAuthService, type AuthenticatedAdmin } from './admin-auth.service'
 import { AdminCatalogService } from './admin-catalog.service';
 import { AdminPermissionGuard } from './admin-permission.guard';
 import { RequireAdminPermission } from './admin-permission.decorator';
+import { AdminInvestigationService } from './admin-investigation.service';
 import { AdminQueryService } from './admin-query.service';
 import { AdminSpkService } from './admin-spk.service';
 import { AdminStarsService } from './admin-stars.service';
@@ -44,6 +45,7 @@ import {
 export class AdminController {
   constructor(
     @Inject(AdminQueryService) private readonly query: AdminQueryService,
+    @Inject(AdminInvestigationService) private readonly investigation: AdminInvestigationService,
     @Inject(AdminSpkService) private readonly spk: AdminSpkService,
     @Inject(AdminCatalogService) private readonly catalog: AdminCatalogService,
     @Inject(AdminStarsService) private readonly stars: AdminStarsService,
@@ -107,6 +109,12 @@ export class AdminController {
     });
   }
 
+  @Get('games/rounds/:id')
+  @RequireAdminPermission('games.read')
+  async roundInvestigation(@Param('id') id: string) {
+    return ok(await this.investigation.getRound(requireUuid(id, 'id')));
+  }
+
   @Post('games/:game/maintenance')
   @HttpCode(200)
   @RequireAdminPermission('games.maintenance')
@@ -141,6 +149,12 @@ export class AdminController {
     });
   }
 
+  @Get('finance/ton/operations/:id')
+  @RequireAdminPermission('finance.read')
+  async tonOperationInvestigation(@Param('id') id: string) {
+    return ok(await this.investigation.getTonOperation(requireUuid(id, 'id')));
+  }
+
   @Get('gifts')
   @RequireAdminPermission('gifts.read')
   async gifts(@Query('q') q?: string, @Query('cursor') cursor?: string, @Query('limit') limit?: string) {
@@ -151,6 +165,18 @@ export class AdminController {
       adapter: result.adapter,
       unique_ids: true,
     });
+  }
+
+  @Get('gifts/:id')
+  @RequireAdminPermission('gifts.read')
+  async giftInvestigation(@Param('id') id: string) {
+    return ok(await this.investigation.getGift(requireUuid(id, 'id')));
+  }
+
+  @Get('ops/errors')
+  @RequireAdminPermission('dashboard.read')
+  async opsErrors() {
+    return ok(await this.investigation.listOpsErrors());
   }
 
   @Get('spk/wallets')

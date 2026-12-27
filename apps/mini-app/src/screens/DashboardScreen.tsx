@@ -20,12 +20,10 @@ import {
   VisualAsset,
   type NavTabId,
 } from '../components/ui';
-import {
-  getUnreadNotificationsCount,
-  useDemoNotifications,
-} from '../data/demoNotifications';
+import { useAppNotifications } from '../data/liveNotifications';
+import { useProfileStats } from '../data/liveProfile';
+import { formatHeaderTonNanotons, useHeaderTonNanotons } from '../components/wallet/WalletProvider';
 import { useDemoWallet } from '../data/demoWallet';
-import { formatNanotons } from '../lib/nanotons';
 import { triggerHaptic, type NormalizedTelegramUser } from '../lib/telegram';
 
 export interface DashboardScreenProps {
@@ -83,13 +81,15 @@ export function DashboardScreen({
   onOpenSpark,
 }: DashboardScreenProps) {
   const [notice, setNotice] = useState<string | null>(null);
-  const { availableNanotons } = useDemoWallet();
-  const notifications = useDemoNotifications();
-  const unreadCount = getUnreadNotificationsCount(notifications);
+  const { availableNanotons: demoAvailable } = useDemoWallet();
+  const availableNanotons = useHeaderTonNanotons(demoAvailable);
+  const notifications = useAppNotifications();
+  const unreadCount = notifications.unread;
   const displayName = user?.displayName ?? 'Игрок #1024';
   const spark = useSpark();
   const equippedBadge = spark.equipped.badge;
   const equippedDecoration = spark.equipped.animated_decoration;
+  const stats = useProfileStats();
 
   const showNotice = (message: string) => {
     triggerHaptic('light');
@@ -113,7 +113,7 @@ export function DashboardScreen({
                 size="lg"
                 frameSlug={spark.equipped.avatar_frame?.slug}
               />
-              {equippedDecoration ? null : (
+              {equippedDecoration || stats.live ? null : (
                 <span
                   aria-hidden="true"
                   className="absolute -bottom-0.5 -right-0.5 z-[3] flex h-5 w-5 items-center justify-center rounded-full border border-[#0B0F24] bg-gradient-to-br from-[#FFD66B] to-[#FF8A3D] text-[#0B0F24]"
@@ -206,7 +206,7 @@ export function DashboardScreen({
             <TonBadgeIcon />
             <div className="min-w-0">
               <p className="dp-tabular text-[22px] font-extrabold leading-none tracking-tight text-[#F8F9FF]">
-                {formatNanotons(availableNanotons)}{' '}
+                {formatHeaderTonNanotons(availableNanotons)}{' '}
                 <span className="text-[18px] font-bold text-[#AEE1FF]">TON</span>
               </p>
               <p className="mt-1 text-[12px] font-medium text-[#ADB2D5]">Доступный баланс</p>
@@ -423,14 +423,14 @@ export function DashboardScreen({
           <Flame className="h-5 w-5 text-[#FF9D42]" />
           <span className="mt-1 text-[11px] font-medium text-[#ADB2D5]">Твоя серия:</span>
           <span className="dp-tabular mt-0.5 text-[14px] font-extrabold text-[#24E5B5]">
-            5 побед
+            {stats.currentWinStreak} {stats.currentWinStreak === 1 ? 'победа' : 'побед'}
           </span>
         </div>
 
         <div className="flex flex-col items-center px-2 text-center">
           <Trophy className="h-5 w-5 text-[#FFC94A]" />
           <span className="dp-tabular mt-1 text-[16px] font-extrabold leading-tight text-[#F8F9FF]">
-            #24
+            {stats.rank > 0 ? `#${stats.rank}` : '—'}
           </span>
           <span className="mt-0.5 text-[11px] font-medium text-[#ADB2D5]">в рейтинге</span>
         </div>
@@ -439,7 +439,7 @@ export function DashboardScreen({
           <Gamepad2 className="h-5 w-5 text-[#7A4DFF]" />
           <span className="mt-1 text-[11px] font-medium text-[#ADB2D5]">Сегодня сыграно:</span>
           <span className="dp-tabular mt-0.5 text-[14px] font-extrabold text-[#F8F9FF]">
-            <span className="text-[#00D1FF]">8</span> матчей
+            <span className="text-[#00D1FF]">{stats.gamesToday}</span> матчей
           </span>
         </div>
       </GlassCard>

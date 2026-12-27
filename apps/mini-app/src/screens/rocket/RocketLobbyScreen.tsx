@@ -7,16 +7,12 @@ import {
   ScreenHeader,
   StatusBadge,
 } from '../../components/ui';
+import { useRocketSession } from '../../components/rocket/RocketProvider';
 import {
-  demoEnsureOpenRocketRound,
-  demoPlaceRocketStake,
   getSelfRocketPlayer,
   MIN_ROCKET_STAKE_NANOTONS,
-  ROCKET_MIN_PLAYERS,
   ROCKET_STAKE_PRESETS_TON,
-  useDemoRocket,
 } from '../../data/demoRocket';
-import { useDemoWallet } from '../../data/demoWallet';
 import {
   formatTonLabel,
   parseTonInputToNanotons,
@@ -43,17 +39,18 @@ export function RocketLobbyScreen({
   onResumeWaiting,
   onResumeActive,
 }: RocketLobbyScreenProps) {
-  const rocket = useDemoRocket();
-  const wallet = useDemoWallet();
+  const rocket = useRocketSession();
   const [amountInput, setAmountInput] = useState('1');
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
+  const refreshRocket = rocket.refresh;
   useEffect(() => {
-    demoEnsureOpenRocketRound();
-  }, []);
+    void refreshRocket();
+  }, [refreshRocket]);
 
-  const round = rocket.currentRound;
+  const round = rocket.round;
+  const minPlayers = rocket.minPlayers;
   const self = round ? getSelfRocketPlayer(round) : null;
   const amountNanotons = useMemo(
     () => parseTonInputToNanotons(amountInput),
@@ -89,28 +86,22 @@ export function RocketLobbyScreen({
       setError('Минимум 1 TON');
       return;
     }
-    if (wallet.availableNanotons < amountNanotons) {
+    if (rocket.availableNanotons < amountNanotons) {
       setError('Недостаточно средств');
       return;
     }
 
     setSubmitting(true);
-    const result = demoPlaceRocketStake(amountNanotons);
-    setSubmitting(false);
-    if (!result.ok) {
-      setError(
-        result.error === 'INSUFFICIENT_FUNDS'
-          ? 'Недостаточно средств'
-          : result.error === 'ALREADY_JOINED'
-            ? 'Вы уже в этом раунде'
-            : result.error === 'ROUND_CLOSED'
-              ? 'Раунд закрыт для ставок'
-              : 'Не удалось сделать ставку',
-      );
-      return;
-    }
-    triggerHaptic('medium');
-    onStakePlaced();
+    void rocket
+      .placeStake(amountNanotons)
+      .then(() => {
+        triggerHaptic('medium');
+        onStakePlaced();
+      })
+      .catch((err: unknown) => {
+        setError(err instanceof Error ? err.message : 'Не удалось сделать ставку');
+      })
+      .finally(() => setSubmitting(false));
   };
 
   const bettingDisabled =
@@ -179,7 +170,7 @@ export function RocketLobbyScreen({
           {formatTonLabel(round?.bankNanotons ?? 0)}
         </p>
         <p className="mt-1 text-[12px] text-[#ADB2D5]">
-          Игроков {round?.players.length ?? 0} / мин. {ROCKET_MIN_PLAYERS}
+          Игроков {round?.players.length ?? 0} / мин. {minPlayers}
           {poolPreview ? (
             <>
               {' '}
@@ -205,7 +196,9 @@ export function RocketLobbyScreen({
           </ul>
         ) : (
           <p className="mt-3 text-[12px] text-[#ADB2D5]">
-            Станьте первым — демо-игроки доберутся автоматически.
+            {rocket.live
+              ? `Станьте первым — полёт стартует от ${minPlayers} игроков.`
+              : 'Станьте первым — демо-игроки доберутся автоматически.'}
           </p>
         )}
       </GlassCard>
@@ -214,7 +207,7 @@ export function RocketLobbyScreen({
         <p className="text-[12px] font-semibold text-[#ADB2D5]">
           Доступно{' '}
           <span className="dp-tabular font-extrabold text-[#00D1FF]">
-            {formatTonLabel(wallet.availableNanotons)}
+            {formatTonLabel(rocket.availableNanotons)}
           </span>
         </p>
       </GlassCard>

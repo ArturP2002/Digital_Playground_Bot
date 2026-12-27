@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useBallSession } from '../../components/ball/BallProvider';
 import {
   GlassCard,
   PlayerAvatar,
@@ -9,8 +10,6 @@ import {
   StatusBadge,
 } from '../../components/ui';
 import {
-  BALL_MIN_PLAYERS,
-  demoCancelBallStake,
   demoFillBallBots,
   demoLockBallRound,
   demoStartBallSpinning,
@@ -18,7 +17,6 @@ import {
   getDemoBallSnapshot,
   getSelfBallPlayer,
   type BallRound,
-  useDemoBall,
 } from '../../data/demoBall';
 import { BALL_SECTORS } from '../../lib/ballMath';
 import { formatTonLabel } from '../../lib/nanotons';
@@ -44,9 +42,9 @@ export function BallBettingScreen({
   onReadyToSpin,
   onCancel,
 }: BallBettingScreenProps) {
-  const ball = useDemoBall();
+  const ball = useBallSession();
   const round =
-    ball.currentRound?.id === roundProp.id ? ball.currentRound : roundProp;
+    ball.round?.id === roundProp.id ? ball.round : roundProp;
   const [phase, setPhase] = useState<'filling' | 'locking' | 'ready'>('filling');
   const advancedRef = useRef(false);
   const onReadyRef = useRef(onReadyToSpin);
@@ -55,14 +53,24 @@ export function BallBettingScreen({
   const self = getSelfBallPlayer(round);
   const pool = computeBallPool(round.jackpotInNanotons, round.newBetsNanotons);
   const sectorTotals = getBallSectorTotals(round);
-  const need = Math.max(0, BALL_MIN_PLAYERS - round.players.length);
+  const need = Math.max(0, ball.minPlayers - round.players.length);
 
   useEffect(() => {
-    if (round.status === 'running') {
+    if (round.status === 'cancelled') {
+      onCancel();
+      return;
+    }
+
+    if (round.status === 'running' || round.status === 'settling' || round.status === 'settled') {
       if (!advancedRef.current) {
         advancedRef.current = true;
         onReadyRef.current();
       }
+      return;
+    }
+
+    if (ball.live) {
+      setPhase(round.status === 'locked' ? 'locking' : 'filling');
       return;
     }
 
@@ -82,28 +90,30 @@ export function BallBettingScreen({
     setPhase('filling');
     const fillTimer = window.setTimeout(() => {
       const current = getDemoBallSnapshot().currentRound;
-      if (current && current.players.length < BALL_MIN_PLAYERS) {
+      if (current && current.players.length < ball.minPlayers) {
         demoFillBallBots();
       }
       demoLockBallRound();
     }, FILL_MS);
 
     return () => window.clearTimeout(fillTimer);
-  }, [round.id, round.status]);
+  }, [ball.live, ball.minPlayers, round.id, round.status]);
 
   const cancel = () => {
     if (round.status !== 'open') return;
-    const result = demoCancelBallStake();
-    if (result.ok) {
-      triggerHaptic('light');
-      onCancel();
-    }
+    void ball
+      .cancelStake()
+      .then(() => {
+        triggerHaptic('light');
+        onCancel();
+      })
+      .catch(() => undefined);
   };
 
   const forceSpin = () => {
-    if (advancedRef.current) return;
+    if (ball.live || advancedRef.current) return;
     if (round.status === 'open') {
-      if (round.players.length < BALL_MIN_PLAYERS) {
+      if (round.players.length < ball.minPlayers) {
         demoFillBallBots();
       }
       demoLockBallRound();
@@ -201,9 +211,11 @@ export function BallBettingScreen({
         </GlassCard>
       ) : null}
 
-      <PrimaryButton fullWidth size="lg" onClick={forceSpin}>
-        {phase === 'locking' ? 'Запуск…' : 'К вращению'}
-      </PrimaryButton>
+      {ball.live ? null : (
+        <PrimaryButton fullWidth size="lg" onClick={forceSpin}>
+          {phase === 'locking' ? 'Запуск…' : 'К вращению'}
+        </PrimaryButton>
+      )}
       {round.status === 'open' ? (
         <SecondaryButton fullWidth onClick={cancel}>
           Отменить ставку

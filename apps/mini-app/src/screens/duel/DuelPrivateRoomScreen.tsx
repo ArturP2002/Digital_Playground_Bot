@@ -7,6 +7,7 @@ import {
   SecondaryButton,
   StatusBadge,
 } from '../../components/ui';
+import { useDuelSession } from '../../components/duel/DuelProvider';
 import { type DuelRoom } from '../../data/demoDuel';
 import { formatTonLabel } from '../../lib/nanotons';
 import { triggerHaptic } from '../../lib/telegram';
@@ -27,8 +28,11 @@ export function DuelPrivateRoomScreen({
   onContinueWaiting,
   onCancel,
 }: DuelPrivateRoomScreenProps) {
+  const duel = useDuelSession();
+  const liveRoom = duel.activeRoom?.id === room.id ? duel.activeRoom : room;
   const [copied, setCopied] = useState(false);
-  const token = room.invitationToken ?? '—';
+  const token = liveRoom.inviteUrl ?? liveRoom.startParam ?? liveRoom.invitationToken ?? '—';
+
 
   const copyToken = async () => {
     try {
@@ -51,7 +55,7 @@ export function DuelPrivateRoomScreen({
           <StatusBadge tone="pending" label="Ожидание соперника" />
         </div>
         <p className="mt-2 dp-tabular text-[26px] font-extrabold text-[#F8F9FF]">
-          {formatTonLabel(room.creator.stakeNanotons)}
+          {formatTonLabel(liveRoom.creator.stakeNanotons)}
         </p>
         <p className="mt-2 text-[12px] leading-snug text-[#C7CBE8]">
           Ставка зарезервирована. Соперник входит только по защищённому приглашению.
@@ -61,7 +65,7 @@ export function DuelPrivateRoomScreen({
       <GlassCard variant="purple">
         <div className="flex items-center gap-2">
           <Link2 className="h-4 w-4 text-[#AEE1FF]" />
-          <p className="text-[13px] font-bold text-[#F8F9FF]">Код приглашения</p>
+          <p className="text-[13px] font-bold text-[#F8F9FF]">Приглашение</p>
         </div>
         <p className="mt-3 break-all rounded-2xl border border-[#7A4DFF]/35 bg-[#0B0F24]/65 px-3 py-3 font-mono text-[15px] font-bold tracking-wide text-[#00D1FF]">
           {token}
@@ -72,7 +76,7 @@ export function DuelPrivateRoomScreen({
           icon={<Copy className="h-4 w-4" />}
           onClick={() => void copyToken()}
         >
-          {copied ? 'Скопировано' : 'Скопировать код'}
+          {copied ? 'Скопировано' : liveRoom.inviteUrl ? 'Скопировать ссылку' : 'Скопировать код'}
         </SecondaryButton>
       </GlassCard>
 

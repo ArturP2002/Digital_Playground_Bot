@@ -5,11 +5,12 @@ import {
   ScreenHeader,
   StatusBadge,
 } from '../../components/ui';
+import { useDuelSession } from '../../components/duel/DuelProvider';
+import { useLiveWallet } from '../../components/wallet/WalletProvider';
 import {
   DEMO_SELF_DISPLAY_NAME,
   DUEL_STAKE_PRESETS_TON,
   MIN_DUEL_STAKE_NANOTONS,
-  demoCreateDuel,
   type DuelVisibility,
 } from '../../data/demoDuel';
 import { useDemoWallet } from '../../data/demoWallet';
@@ -29,7 +30,11 @@ export interface DuelCreateScreenProps {
  * Экран 14: создание дуэли — ставка, публичная / приватная, резерв available → locked.
  */
 export function DuelCreateScreen({ onBack, onCreated }: DuelCreateScreenProps) {
-  const wallet = useDemoWallet();
+  const duel = useDuelSession();
+  const liveWallet = useLiveWallet();
+  const demoWallet = useDemoWallet();
+  const availableNanotons = duel.live ? liveWallet.availableNanotons : demoWallet.availableNanotons;
+  const displayName = duel.live ? 'Вы' : DEMO_SELF_DISPLAY_NAME;
   const [visibility, setVisibility] = useState<DuelVisibility>('public');
   const [amountInput, setAmountInput] = useState('2');
   const [error, setError] = useState<string | null>(null);
@@ -48,24 +53,23 @@ export function DuelCreateScreen({ onBack, onCreated }: DuelCreateScreenProps) {
       setError('Минимум 1 TON');
       return;
     }
-    if (wallet.availableNanotons < amountNanotons) {
+    if (availableNanotons < amountNanotons) {
       setError('Недостаточно средств');
       return;
     }
 
     setSubmitting(true);
-    const result = demoCreateDuel({ stakeNanotons: amountNanotons, visibility });
-    setSubmitting(false);
-    if (!result.ok) {
-      setError(
-        result.error === 'INSUFFICIENT_FUNDS'
-          ? 'Недостаточно средств'
-          : 'Не удалось создать дуэль',
-      );
-      return;
-    }
-    triggerHaptic('medium');
-    onCreated(result.data.id, visibility);
+    void duel
+      .create(amountNanotons, visibility)
+      .then((room) => {
+        triggerHaptic('medium');
+        onCreated(room.id, visibility);
+      })
+      .catch((err: unknown) => {
+        const message = err instanceof Error ? err.message : 'Не удалось создать дуэль';
+        setError(message.includes('INSUFFICIENT') || message.includes('Недостаточно') ? 'Недостаточно средств' : 'Не удалось создать дуэль');
+      })
+      .finally(() => setSubmitting(false));
   };
 
   return (
@@ -73,11 +77,13 @@ export function DuelCreateScreen({ onBack, onCreated }: DuelCreateScreenProps) {
       <ScreenHeader title="Создание дуэли" onBack={onBack} />
 
       <GlassCard variant="purple">
-        <p className="text-[12px] font-semibold text-[#ADB2D5]">Вы · {DEMO_SELF_DISPLAY_NAME}</p>
+        <p className="text-[12px] font-semibold text-[#ADB2D5]">
+          {duel.live ? 'Вы' : `Вы · ${displayName}`}
+        </p>
         <p className="mt-1 text-[13px] text-[#C7CBE8]">
           Доступно{' '}
           <span className="dp-tabular font-extrabold text-[#00D1FF]">
-            {formatTonLabel(wallet.availableNanotons)}
+            {formatTonLabel(availableNanotons)}
           </span>
         </p>
       </GlassCard>

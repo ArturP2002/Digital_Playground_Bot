@@ -1,6 +1,7 @@
 /**
- * Математика Дуэли: целочисленные nanotons, комиссия 4% (game_fee_bps = 400).
- * Вероятности пропорциональны ставкам; один случайный исход (не «лучший из N»).
+ * Клиентская оценка Дуэли для demo и UI. Канонический расчёт — `apps/backend/src/games/math`.
+ * Целочисленные nanotons, комиссия 4% (game_fee_bps = 400).
+ * Вероятности пропорциональны ставкам; один случайный исход.
  */
 
 /** Игровая комиссия в basis points: 400 = 4%. */
@@ -39,7 +40,13 @@ export function winChanceHundredths(stakeNanotons: number, totalNanotons: number
   if (!Number.isInteger(stakeNanotons) || !Number.isInteger(totalNanotons)) {
     throw new Error('stakes must be integer nanotons');
   }
+  if (stakeNanotons < 0) {
+    throw new Error('stakes must be integer nanotons');
+  }
   if (totalNanotons <= 0) return 0;
+  if (stakeNanotons > totalNanotons) {
+    throw new Error('stakeNanotons cannot exceed totalNanotons');
+  }
   return Math.round((stakeNanotons * 10_000) / totalNanotons);
 }
 

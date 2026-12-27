@@ -1,5 +1,5 @@
 import { ArrowLeftRight, CheckCircle2 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   GlassCard,
   PrimaryButton,
@@ -8,18 +8,21 @@ import {
   VisualAsset,
 } from '../../components/ui';
 import {
-  demoAcceptOffer,
-  demoAcceptSwap,
-  demoCreateOffer,
-  demoDeclineOffer,
-  demoDeclineSwap,
   DEMO_ME_USER_ID,
   getGiftById,
   getListingById,
+  getMyInventory,
   giftErrorMessage,
-  useDemoGifts,
-} from '../../data/demoGifts';
+  marketAcceptOffer,
+  marketAcceptSwap,
+  marketCreateOffer,
+  marketCreateSwap,
+  marketDeclineOffer,
+  marketDeclineSwap,
+  useGiftsMarket,
+} from '../../data/giftsMarket';
 import { useDemoWallet } from '../../data/demoWallet';
+import { useLiveWallet } from '../../components/wallet/WalletProvider';
 import {
   formatNanotons,
   formatTonLabel,
@@ -30,6 +33,8 @@ import { triggerHaptic } from '../../lib/telegram';
 export interface GiftOfferSwapScreenProps {
   /** Если задан — режим «сделать оффер» по лоту. */
   listingId?: string | null;
+  /** Если задан — предложить обмен на этот Gift. */
+  requestedGiftId?: string | null;
   onBack: () => void;
 }
 
@@ -38,12 +43,19 @@ type Tab = 'incoming' | 'swaps' | 'make';
 /**
  * Экран 35: офферы и обмены.
  */
-export function GiftOfferSwapScreen({ listingId, onBack }: GiftOfferSwapScreenProps) {
-  const state = useDemoGifts();
-  const wallet = useDemoWallet();
-  const [tab, setTab] = useState<Tab>(listingId ? 'make' : 'incoming');
+export function GiftOfferSwapScreen({ listingId, requestedGiftId, onBack }: GiftOfferSwapScreenProps) {
+  const state = useGiftsMarket();
+  const demoWallet = useDemoWallet();
+  const liveWallet = useLiveWallet();
+  const wallet = liveWallet.live
+    ? { availableNanotons: liveWallet.availableNanotons }
+    : demoWallet;
+  const [tab, setTab] = useState<Tab>(listingId || requestedGiftId ? 'make' : 'incoming');
   const [offerInput, setOfferInput] = useState('25');
   const [notice, setNotice] = useState<string | null>(null);
+  const submittingRef = useRef(false);
+  const myActiveGifts = getMyInventory(state).filter((gift) => gift.status === 'ACTIVE');
+  const [offeredGiftId, setOfferedGiftId] = useState(myActiveGifts[0]?.id ?? '');
 
   const listing = listingId ? getListingById(listingId, state) : undefined;
   const listingGift = listing ? getGiftById(listing.giftId, state) : undefined;
@@ -58,22 +70,41 @@ export function GiftOfferSwapScreen({ listingId, onBack }: GiftOfferSwapScreenPr
   const pendingSwaps = state.swaps.filter((s) => s.status === 'pending');
 
   const submitOffer = () => {
-    if (!listingId) return;
+    if (!listingId || submittingRef.current) return;
     if (offerNanotons == null || offerNanotons <= 0) {
       setNotice('Укажите сумму предложения');
       return;
     }
-    const result = demoCreateOffer(listingId, offerNanotons);
-    if (!result.ok) {
-      setNotice(
-        result.error === 'INSUFFICIENT_FUNDS'
-          ? 'Недостаточно TON (нужен резерв предложения)'
-          : giftErrorMessage(result.error),
-      );
-      return;
-    }
-    triggerHaptic('medium');
-    setNotice('Предложение отправлено · TON зарезервированы');
+    submittingRef.current = true;
+    void marketCreateOffer(listingId, offerNanotons).then((result) => {
+      submittingRef.current = false;
+      if (!result.ok) {
+        setNotice(
+          result.error === 'INSUFFICIENT_FUNDS'
+            ? 'Недостаточно TON (нужен резерв предложения)'
+            : result.message || giftErrorMessage(result.error),
+        );
+        return;
+      }
+      triggerHaptic('medium');
+      setNotice('Предложение отправлено · TON зарезервированы');
+      if (liveWallet.live) void liveWallet.refresh();
+    });
+  };
+
+  const submitSwap = () => {
+    if (!requestedGiftId || !offeredGiftId || submittingRef.current) return;
+    submittingRef.current = true;
+    void marketCreateSwap(offeredGiftId, requestedGiftId).then((result) => {
+      submittingRef.current = false;
+      if (!result.ok) {
+        setNotice(result.message || giftErrorMessage(result.error));
+        return;
+      }
+      triggerHaptic('medium');
+      setNotice('Обмен предложен · оба экземпляра заблокированы до ответа');
+      setTab('swaps');
+    });
   };
 
   return (
@@ -116,7 +147,18 @@ export function GiftOfferSwapScreen({ listingId, onBack }: GiftOfferSwapScreenPr
         </p>
       ) : null}
 
-      {tab === 'make' ? (
+      {tab === 'make' && requestedGiftId ? (
+        <MakeSwapCard
+          requestedGiftId={requestedGiftId}
+          offeredGiftId={offeredGiftId}
+          myActiveGifts={myActiveGifts}
+          onOfferedChange={setOfferedGiftId}
+          onSubmit={submitSwap}
+          stateGifts={state}
+        />
+      ) : null}
+
+      {tab === 'make' && !requestedGiftId ? (
         listing && listingGift ? (
           <GlassCard className="flex flex-col gap-3">
             <div className="flex items-center gap-3">
@@ -203,11 +245,15 @@ export function GiftOfferSwapScreen({ listingId, onBack }: GiftOfferSwapScreenPr
                     <PrimaryButton
                       fullWidth
                       onClick={() => {
-                        const result = demoAcceptOffer(offer.id);
-                        setNotice(
-                          result.ok ? 'Предложение принято · подарок передан' : giftErrorMessage(result.error),
-                        );
-                        triggerHaptic(result.ok ? 'medium' : 'light');
+                        void marketAcceptOffer(offer.id).then((result) => {
+                          setNotice(
+                            result.ok
+                              ? 'Предложение принято · подарок передан'
+                              : giftErrorMessage(result.error),
+                          );
+                          triggerHaptic(result.ok ? 'medium' : 'light');
+                          if (result.ok && liveWallet.live) void liveWallet.refresh();
+                        });
                       }}
                     >
                       Принять
@@ -215,9 +261,18 @@ export function GiftOfferSwapScreen({ listingId, onBack }: GiftOfferSwapScreenPr
                     <SecondaryButton
                       fullWidth
                       onClick={() => {
-                        demoDeclineOffer(offer.id);
-                        triggerHaptic('light');
-                        setNotice('Предложение отклонено');
+                        if (submittingRef.current) return;
+                        submittingRef.current = true;
+                        void marketDeclineOffer(offer.id).then((result) => {
+                          submittingRef.current = false;
+                          setNotice(
+                            result.ok
+                              ? 'Предложение отклонено'
+                              : result.message || giftErrorMessage(result.error),
+                          );
+                          triggerHaptic(result.ok ? 'light' : 'light');
+                          if (result.ok && liveWallet.live) void liveWallet.refresh();
+                        });
                       }}
                     >
                       Отклонить
@@ -241,15 +296,27 @@ export function GiftOfferSwapScreen({ listingId, onBack }: GiftOfferSwapScreenPr
               const offered = getGiftById(swap.offeredGiftId, state);
               const requested = getGiftById(swap.requestedGiftId, state);
               if (!offered || !requested) return null;
+              const outgoing = swap.fromUserId === DEMO_ME_USER_ID;
+              const incoming = swap.toUserId === DEMO_ME_USER_ID || (!swap.toUserId && !outgoing);
               return (
                 <GlassCard key={swap.id} variant="magenta">
                   <p className="text-[12px] font-semibold text-[#ADB2D5]">
-                    {swap.fromDisplayName} предлагает обмен
+                    {outgoing ? 'Вы предложили обмен' : `${swap.fromDisplayName} предлагает обмен`}
                   </p>
                   <div className="mt-3 flex items-center gap-2">
-                    <SwapSide title="Вы получаете" giftName={offered.name} uniqueId={offered.telegramUniqueId} imageSrc={offered.imageSrc} />
+                    <SwapSide
+                      title={outgoing ? 'Отдаёте' : 'Вы получаете'}
+                      giftName={offered.name}
+                      uniqueId={offered.telegramUniqueId}
+                      imageSrc={offered.imageSrc}
+                    />
                     <ArrowLeftRight className="h-5 w-5 shrink-0 text-[#FF4DCE]" />
-                    <SwapSide title="Отдаёте" giftName={requested.name} uniqueId={requested.telegramUniqueId} imageSrc={requested.imageSrc} />
+                    <SwapSide
+                      title={outgoing ? 'Вы получаете' : 'Отдаёте'}
+                      giftName={requested.name}
+                      uniqueId={requested.telegramUniqueId}
+                      imageSrc={requested.imageSrc}
+                    />
                   </div>
                   <ul className="mt-3 space-y-1.5 text-[11px] font-semibold text-[#24E5B5]">
                     <li className="flex items-center gap-1.5">
@@ -263,25 +330,44 @@ export function GiftOfferSwapScreen({ listingId, onBack }: GiftOfferSwapScreenPr
                     </li>
                   </ul>
                   <div className="mt-3 grid grid-cols-2 gap-2">
-                    <PrimaryButton
-                      fullWidth
-                      onClick={() => {
-                        const result = demoAcceptSwap(swap.id);
-                        setNotice(result.ok ? 'Обмен выполнен' : giftErrorMessage(result.error));
-                        triggerHaptic(result.ok ? 'medium' : 'light');
-                      }}
-                    >
-                      Подтвердить
-                    </PrimaryButton>
+                    {incoming ? (
+                      <PrimaryButton
+                        fullWidth
+                        onClick={() => {
+                          if (submittingRef.current) return;
+                          submittingRef.current = true;
+                          void marketAcceptSwap(swap.id).then((result) => {
+                            submittingRef.current = false;
+                            setNotice(
+                              result.ok ? 'Обмен выполнен' : result.message || giftErrorMessage(result.error),
+                            );
+                            triggerHaptic(result.ok ? 'medium' : 'light');
+                            if (result.ok && liveWallet.live) void liveWallet.refresh();
+                          });
+                        }}
+                      >
+                        Подтвердить
+                      </PrimaryButton>
+                    ) : (
+                      <SecondaryButton fullWidth disabled>
+                        Ожидает ответа
+                      </SecondaryButton>
+                    )}
                     <SecondaryButton
                       fullWidth
                       onClick={() => {
-                        demoDeclineSwap(swap.id);
-                        setNotice('Обмен отклонён');
-                        triggerHaptic('light');
+                        if (submittingRef.current) return;
+                        submittingRef.current = true;
+                        void marketDeclineSwap(swap.id).then((result) => {
+                          submittingRef.current = false;
+                          setNotice(
+                            result.ok ? 'Обмен отклонён' : result.message || giftErrorMessage(result.error),
+                          );
+                          triggerHaptic('light');
+                        });
                       }}
                     >
-                      Отклонить
+                      {outgoing ? 'Отменить' : 'Отклонить'}
                     </SecondaryButton>
                   </div>
                 </GlassCard>
@@ -291,6 +377,59 @@ export function GiftOfferSwapScreen({ listingId, onBack }: GiftOfferSwapScreenPr
         )
       ) : null}
     </div>
+  );
+}
+
+function MakeSwapCard({
+  requestedGiftId,
+  offeredGiftId,
+  myActiveGifts,
+  onOfferedChange,
+  onSubmit,
+  stateGifts,
+}: {
+  requestedGiftId: string;
+  offeredGiftId: string;
+  myActiveGifts: Array<{ id: string; name: string; telegramUniqueId: string }>;
+  onOfferedChange: (giftId: string) => void;
+  onSubmit: () => void;
+  stateGifts: ReturnType<typeof useGiftsMarket>;
+}) {
+  const requested = getGiftById(requestedGiftId, stateGifts);
+  if (!requested) {
+    return (
+      <GlassCard>
+        <p className="text-[13px] text-[#ADB2D5]">Подарок для обмена не найден</p>
+      </GlassCard>
+    );
+  }
+  return (
+    <GlassCard className="flex flex-col gap-3">
+      <p className="text-[13px] font-semibold text-[#ADB2D5]">
+        Вы просите #{requested.telegramUniqueId} · {requested.name}
+      </p>
+      {myActiveGifts.length === 0 ? (
+        <p className="text-[13px] text-[#ADB2D5]">Нет свободного экземпляра для обмена</p>
+      ) : (
+        <label className="flex flex-col gap-1">
+          <span className="text-[12px] font-semibold text-[#ADB2D5]">Ваш Gift</span>
+          <select
+            value={offeredGiftId}
+            onChange={(event) => onOfferedChange(event.target.value)}
+            className="h-12 rounded-2xl border border-[#7A4DFF]/35 bg-[#11132F] px-3 text-[14px] font-bold text-[#F8F9FF] outline-none"
+          >
+            {myActiveGifts.map((gift) => (
+              <option key={gift.id} value={gift.id}>
+                {gift.name} · #{gift.telegramUniqueId}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      <PrimaryButton fullWidth disabled={!offeredGiftId} onClick={onSubmit}>
+        Предложить обмен
+      </PrimaryButton>
+    </GlassCard>
   );
 }
 

@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useLiveWallet } from '../components/wallet/WalletProvider';
 import { setTelegramBackButton, triggerHaptic } from '../lib/telegram';
+import { LiveWalletConnectScreen } from './wallet/LiveWalletConnectScreen';
+import { LiveWalletDepositScreen } from './wallet/LiveWalletDepositScreen';
+import { LiveWalletHistoryScreen } from './wallet/LiveWalletHistoryScreen';
+import { LiveWalletRootScreen } from './wallet/LiveWalletRootScreen';
+import { LiveWalletWithdrawScreen } from './wallet/LiveWalletWithdrawScreen';
 import { WalletConnectScreen } from './wallet/WalletConnectScreen';
 import { WalletDepositScreen } from './wallet/WalletDepositScreen';
 import { WalletHistoryScreen } from './wallet/WalletHistoryScreen';
@@ -13,6 +19,7 @@ export type { WalletSection };
  */
 export function WalletScreen() {
   const [section, setSection] = useState<WalletSection>('root');
+  const live = useLiveWallet().live;
 
   const goRoot = useCallback(() => {
     triggerHaptic('light');
@@ -31,7 +38,12 @@ export function WalletScreen() {
   }, [section, goRoot]);
 
   if (section === 'connect') {
-    return (
+    return live ? (
+      <LiveWalletConnectScreen
+        onBack={goRoot}
+        onConnectedContinue={() => setSection('deposit')}
+      />
+    ) : (
       <WalletConnectScreen
         onBack={goRoot}
         onConnectedContinue={() => setSection('deposit')}
@@ -39,7 +51,12 @@ export function WalletScreen() {
     );
   }
   if (section === 'deposit') {
-    return (
+    return live ? (
+      <LiveWalletDepositScreen
+        onBack={goRoot}
+        onOpenConnect={() => setSection('connect')}
+      />
+    ) : (
       <WalletDepositScreen
         onBack={goRoot}
         onOpenConnect={() => setSection('connect')}
@@ -47,7 +64,12 @@ export function WalletScreen() {
     );
   }
   if (section === 'withdraw') {
-    return (
+    return live ? (
+      <LiveWalletWithdrawScreen
+        onBack={goRoot}
+        onOpenConnect={() => setSection('connect')}
+      />
+    ) : (
       <WalletWithdrawScreen
         onBack={goRoot}
         onOpenConnect={() => setSection('connect')}
@@ -55,8 +77,12 @@ export function WalletScreen() {
     );
   }
   if (section === 'history') {
-    return <WalletHistoryScreen onBack={goRoot} />;
+    return live ? <LiveWalletHistoryScreen onBack={goRoot} /> : <WalletHistoryScreen onBack={goRoot} />;
   }
 
-  return <WalletRootScreen onOpenSection={openSection} />;
+  return live ? (
+    <LiveWalletRootScreen onOpenSection={openSection} />
+  ) : (
+    <WalletRootScreen onOpenSection={openSection} />
+  );
 }

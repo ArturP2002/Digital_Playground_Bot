@@ -1,5 +1,6 @@
 import { Shield } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useBallSession } from '../../components/ball/BallProvider';
 import {
   GlassCard,
   ScreenHeader,
@@ -7,8 +8,7 @@ import {
   StatusBadge,
 } from '../../components/ui';
 import {
-  getBallFairness,
-  useDemoBall,
+  type BallFairness,
   type BallHistoryItem,
 } from '../../data/demoBall';
 import { formatTonLabel } from '../../lib/nanotons';
@@ -22,10 +22,18 @@ export interface BallHistoryScreenProps {
  * Экраны 27–28: история + commit-reveal fairness.
  */
 export function BallHistoryScreen({ onBack }: BallHistoryScreenProps) {
-  const { history } = useDemoBall();
+  const { history, fairnessFor } = useBallSession();
   const [fairnessRoundId, setFairnessRoundId] = useState<string | null>(null);
+  const [fairness, setFairness] = useState<BallFairness | null>(null);
 
-  const fairness = fairnessRoundId ? getBallFairness(fairnessRoundId) : null;
+  useEffect(() => {
+    if (!fairnessRoundId) {
+      setFairness(null);
+      return;
+    }
+    void fairnessFor(fairnessRoundId).then(setFairness);
+  }, [fairnessFor, fairnessRoundId]);
+
   const fairnessItem = fairnessRoundId
     ? history.find((h) => h.roundId === fairnessRoundId)
     : null;
@@ -111,23 +119,26 @@ function HistoryRow({
 }) {
   const won = item.outcome === 'win';
   const carry = item.outcome === 'carry';
+  const refund = item.outcome === 'refund';
   return (
     <GlassCard className="!p-3.5">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
             <StatusBadge
-              tone={won ? 'success' : carry ? 'info' : 'failed'}
-              label={won ? 'Победа' : carry ? 'Джекпот' : 'Проигрыш'}
+              tone={won ? 'success' : carry || refund ? 'info' : 'failed'}
+              label={won ? 'Победа' : carry ? 'Джекпот' : refund ? 'Возврат' : 'Проигрыш'}
             />
             <span className="text-[11px] font-medium text-[#ADB2D5]">
               {item.timeLabel}
             </span>
           </div>
           <div className="mt-2 flex items-center gap-2">
-            <SectorChip sector={item.winningSector} size="sm" selected />
+            {item.winningSector ? (
+              <SectorChip sector={item.winningSector} size="sm" selected />
+            ) : null}
             <p className="text-[14px] font-extrabold text-[#F8F9FF]">
-              Сектор {item.winningSector}
+              {refund ? 'Раунд отменён до вращения' : `Сектор ${item.winningSector ?? '—'}`}
             </p>
           </div>
           <p className="mt-0.5 text-[11px] text-[#ADB2D5]">
@@ -139,14 +150,16 @@ function HistoryRow({
         <p
           className={[
             'shrink-0 dp-tabular text-[15px] font-black',
-            won ? 'text-[#24E5B5]' : carry ? 'text-[#AEE1FF]' : 'text-[#FF4D7E]',
+            won ? 'text-[#24E5B5]' : carry || refund ? 'text-[#AEE1FF]' : 'text-[#FF4D7E]',
           ].join(' ')}
         >
           {won
             ? `+${formatTonLabel(item.netNanotons)}`
             : carry
               ? formatTonLabel(item.jackpotOutNanotons)
-              : formatTonLabel(item.netNanotons)}
+              : refund
+                ? '0'
+                : formatTonLabel(item.netNanotons)}
         </p>
       </div>
       <button

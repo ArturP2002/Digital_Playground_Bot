@@ -5,6 +5,7 @@ import {
   SecondaryButton,
   StatusBadge,
 } from '../../components/ui';
+import { useDuelSession } from '../../components/duel/DuelProvider';
 import {
   demoBotJoinAsOpponent,
   type DuelRoom,
@@ -31,16 +32,21 @@ export function DuelWaitingScreen({
   onOpponentJoined,
   onCancel,
 }: DuelWaitingScreenProps) {
+  const duel = useDuelSession();
   const [seconds, setSeconds] = useState(Math.ceil(AUTO_JOIN_MS / 1000));
   const joinedRef = useRef(false);
   const onJoinedRef = useRef(onOpponentJoined);
   onJoinedRef.current = onOpponentJoined;
+  const liveRoom = duel.activeRoom?.id === room.id ? duel.activeRoom : room;
 
   useEffect(() => {
-    if (room.opponent) {
+    if (liveRoom.opponent) {
+      triggerHaptic('medium');
       onJoinedRef.current();
       return;
     }
+
+    if (duel.live) return;
 
     const tick = window.setInterval(() => {
       setSeconds((s) => Math.max(0, s - 1));
@@ -60,10 +66,10 @@ export function DuelWaitingScreen({
       window.clearInterval(tick);
       window.clearTimeout(timer);
     };
-  }, [room.id, room.opponent]);
+  }, [duel, liveRoom.opponent, room.id]);
 
   const forceJoin = () => {
-    if (joinedRef.current || room.opponent) return;
+    if (duel.live || joinedRef.current || liveRoom.opponent) return;
     joinedRef.current = true;
     const result = demoBotJoinAsOpponent(room.id);
     if (result.ok) {
@@ -77,28 +83,33 @@ export function DuelWaitingScreen({
       <ScreenHeader title="Ожидание" onBack={onBack} />
 
       <div className="flex justify-center">
-        <StatusBadge tone="pending" label={`До ${seconds || 0} с · демо-соперник`} />
+        <StatusBadge
+          tone="pending"
+          label={duel.live ? 'Ожидание реального соперника' : `До ${seconds || 0} с · демо-соперник`}
+        />
       </div>
 
       <DuelMatchupCard
         left={{
-          name: room.creator.displayName,
-          stakeNanotons: room.creator.stakeNanotons,
+          name: liveRoom.creator.displayName,
+          stakeNanotons: liveRoom.creator.stakeNanotons,
           highlight: 'cyan',
-          badge: room.creator.isSelf ? 'Вы' : undefined,
+          badge: liveRoom.creator.isSelf ? 'Вы' : undefined,
         }}
         right={null}
         statusLabel="Ищем соперника"
       />
 
       <p className="text-center text-[12px] leading-snug text-[#ADB2D5]">
-        Ваша ставка {formatTonLabel(room.creator.stakeNanotons)} зарезервирована. При отмене —
+        Ваша ставка {formatTonLabel(liveRoom.creator.stakeNanotons)} зарезервирована. При отмене —
         полный возврат без комиссии.
       </p>
 
-      <PrimaryButton fullWidth onClick={forceJoin}>
-        Найти соперника сейчас
-      </PrimaryButton>
+      {duel.live ? null : (
+        <PrimaryButton fullWidth onClick={forceJoin}>
+          Найти соперника сейчас
+        </PrimaryButton>
+      )}
       <SecondaryButton fullWidth onClick={onCancel}>
         Отменить дуэль
       </SecondaryButton>

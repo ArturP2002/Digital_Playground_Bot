@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   GlassCard,
   PrimaryButton,
@@ -8,13 +8,13 @@ import {
   VisualAsset,
 } from '../../components/ui';
 import {
-  demoCreateAuction,
-  demoCreateListing,
   getGiftById,
   giftErrorMessage,
   MARKETPLACE_FEE_LABEL,
-  useDemoGifts,
-} from '../../data/demoGifts';
+  marketCreateAuction,
+  marketCreateListing,
+  useGiftsMarket,
+} from '../../data/giftsMarket';
 import { formatTonLabel, parseTonInputToNanotons } from '../../lib/nanotons';
 import { triggerHaptic } from '../../lib/telegram';
 
@@ -37,12 +37,13 @@ export function GiftSellScreen({
   onListed,
   onAuctionCreated,
 }: GiftSellScreenProps) {
-  const state = useDemoGifts();
+  const state = useGiftsMarket();
   const gift = getGiftById(giftId, state);
   const [mode, setMode] = useState<ListMode>('sale');
   const [priceInput, setPriceInput] = useState('10');
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
+  const submittingRef = useRef(false);
 
   const priceNanotons = useMemo(() => parseTonInputToNanotons(priceInput), [priceInput]);
 
@@ -59,29 +60,35 @@ export function GiftSellScreen({
 
   const publish = () => {
     setError(null);
+    if (submittingRef.current) return;
     if (priceNanotons == null || priceNanotons <= 0) {
       setError('Укажите корректную сумму в TON');
       return;
     }
 
+    submittingRef.current = true;
     if (mode === 'sale') {
-      const result = demoCreateListing(giftId, priceNanotons);
-      if (!result.ok) {
-        setError(giftErrorMessage(result.error));
-        return;
-      }
-      triggerHaptic('medium');
-      setDone(true);
+      void marketCreateListing(giftId, priceNanotons).then((result) => {
+        submittingRef.current = false;
+        if (!result.ok) {
+          setError(result.message || giftErrorMessage(result.error));
+          return;
+        }
+        triggerHaptic('medium');
+        setDone(true);
+      });
       return;
     }
 
-    const result = demoCreateAuction(giftId, priceNanotons);
-    if (!result.ok) {
-      setError(giftErrorMessage(result.error));
-      return;
-    }
-    triggerHaptic('medium');
-    onAuctionCreated(result.data.id);
+    void marketCreateAuction(giftId, priceNanotons).then((result) => {
+      submittingRef.current = false;
+      if (!result.ok) {
+        setError(result.message || giftErrorMessage(result.error));
+        return;
+      }
+      triggerHaptic('medium');
+      onAuctionCreated(result.data.id);
+    });
   };
 
   if (done) {

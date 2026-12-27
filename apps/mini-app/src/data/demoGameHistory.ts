@@ -43,6 +43,7 @@ function rocketStatus(item: RocketHistoryItem): ProfileHistoryStatus {
 
 function ballStatus(item: BallHistoryItem): ProfileHistoryStatus {
   if (item.outcome === 'carry') return 'carry';
+  if (item.outcome === 'refund') return 'refund';
   return item.outcome;
 }
 

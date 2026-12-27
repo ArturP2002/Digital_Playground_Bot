@@ -7,24 +7,18 @@ import {
   SecondaryButton,
   StatusBadge,
 } from '../../components/ui';
+import { useRocketSession } from '../../components/rocket/RocketProvider';
 import {
-  demoCancelRocketStake,
   demoFillRocketBots,
   demoLockRocketRound,
   demoStartRocketRunning,
   getDemoRocketSnapshot,
   getSelfRocketPlayer,
-  ROCKET_MIN_PLAYERS,
   type RocketRound,
-  useDemoRocket,
 } from '../../data/demoRocket';
 import { formatTonLabel } from '../../lib/nanotons';
 import { computeRocketPool } from '../../lib/rocketMath';
 import { triggerHaptic } from '../../lib/telegram';
-
-function getCurrentPlayersCount(): number {
-  return getDemoRocketSnapshot().currentRound?.players.length ?? 0;
-}
 
 export interface RocketWaitingScreenProps {
   round: RocketRound;
@@ -45,10 +39,8 @@ export function RocketWaitingScreen({
   onReadyToFly,
   onCancel,
 }: RocketWaitingScreenProps) {
-  const rocket = useDemoRocket();
-  const round = rocket.currentRound?.id === roundProp.id
-    ? rocket.currentRound
-    : roundProp;
+  const rocket = useRocketSession();
+  const round = rocket.round?.id === roundProp.id ? rocket.round : roundProp;
   const [phase, setPhase] = useState<'filling' | 'locking' | 'ready'>('filling');
   const advancedRef = useRef(false);
   const onReadyRef = useRef(onReadyToFly);
@@ -56,14 +48,24 @@ export function RocketWaitingScreen({
 
   const self = getSelfRocketPlayer(round);
   const pool = computeRocketPool(round.bankNanotons);
-  const need = Math.max(0, ROCKET_MIN_PLAYERS - round.players.length);
+  const need = Math.max(0, rocket.minPlayers - round.players.length);
 
   useEffect(() => {
-    if (round.status === 'running') {
+    if (round.status === 'cancelled') {
+      onCancel();
+      return;
+    }
+
+    if (round.status === 'running' || round.status === 'settling' || round.status === 'settled') {
       if (!advancedRef.current) {
         advancedRef.current = true;
         onReadyRef.current();
       }
+      return;
+    }
+
+    if (rocket.live) {
+      setPhase(round.status === 'locked' ? 'locking' : 'filling');
       return;
     }
 
@@ -80,31 +82,32 @@ export function RocketWaitingScreen({
       return () => window.clearTimeout(t);
     }
 
-    // open: добрать ботов → LOCKED
     setPhase('filling');
     const fillTimer = window.setTimeout(() => {
-      if (getCurrentPlayersCount() < ROCKET_MIN_PLAYERS) {
+      if ((getDemoRocketSnapshot().currentRound?.players.length ?? 0) < rocket.minPlayers) {
         demoFillRocketBots();
       }
       demoLockRocketRound();
     }, FILL_MS);
 
     return () => window.clearTimeout(fillTimer);
-  }, [round.id, round.status]);
+  }, [round.id, round.status, rocket.live, rocket.minPlayers]);
 
   const cancel = () => {
     if (round.status !== 'open') return;
-    const result = demoCancelRocketStake();
-    if (result.ok) {
-      triggerHaptic('light');
-      onCancel();
-    }
+    void rocket
+      .cancelStake()
+      .then(() => {
+        triggerHaptic('light');
+        onCancel();
+      })
+      .catch(() => undefined);
   };
 
   const forceStart = () => {
-    if (advancedRef.current) return;
+    if (rocket.live || advancedRef.current) return;
     if (round.status === 'open') {
-      if (round.players.length < ROCKET_MIN_PLAYERS) {
+      if (round.players.length < rocket.minPlayers) {
         demoFillRocketBots();
       }
       demoLockRocketRound();
@@ -142,7 +145,7 @@ export function RocketWaitingScreen({
           }}
         >
           <p className="dp-tabular text-[28px] font-black text-[#00D1FF]">
-            {round.players.length}/{ROCKET_MIN_PLAYERS}
+            {round.players.length}/{rocket.minPlayers}
           </p>
         </div>
         <p className="text-[12px] font-semibold text-[#ADB2D5]">
@@ -190,9 +193,11 @@ export function RocketWaitingScreen({
 
       {round.status === 'open' ? (
         <div className="flex flex-col gap-2">
-          <PrimaryButton fullWidth size="lg" onClick={forceStart}>
-            Собрать состав сейчас
-          </PrimaryButton>
+          {rocket.live ? null : (
+            <PrimaryButton fullWidth size="lg" onClick={forceStart}>
+              Собрать состав сейчас
+            </PrimaryButton>
+          )}
           <SecondaryButton fullWidth onClick={cancel}>
             Отменить ставку
           </SecondaryButton>

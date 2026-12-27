@@ -1,5 +1,5 @@
 import { Package } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   GiftCard,
   GlassCard,
@@ -14,8 +14,15 @@ import {
   getMyInventory,
   GIFT_CUSTODY_STATUS_LABELS,
   toggleFavoriteGift,
-  useDemoGifts,
-} from '../../data/demoGifts';
+  isGiftsLive,
+  marketCancelDeposit,
+  marketCancelWithdrawal,
+  marketDepositGift,
+  marketListWithdrawals,
+  marketWithdrawGift,
+  useGiftsMarket,
+  getGiftsCustodyMeta,
+} from '../../data/giftsMarket';
 import { triggerHaptic } from '../../lib/telegram';
 import { GiftsSubNav, type GiftsHubTab } from './GiftsSubNav';
 
@@ -38,9 +45,15 @@ export function GiftInventoryScreen({
   focusedGiftId,
   onBackFromDetail,
 }: GiftInventoryScreenProps) {
-  const state = useDemoGifts();
+  const state = useGiftsMarket();
   const inventory = getMyInventory(state);
   const [filter, setFilter] = useState<'all' | 'active' | 'listed'>('all');
+  const [depositId, setDepositId] = useState('');
+  const [depositNotice, setDepositNotice] = useState<string | null>(null);
+  const [openDepositId, setOpenDepositId] = useState<string | null>(null);
+  const depositSubmittingRef = useRef(false);
+  const live = isGiftsLive();
+  const custody = getGiftsCustodyMeta();
 
   if (focusedGiftId) {
     return (
@@ -70,6 +83,57 @@ export function GiftInventoryScreen({
       </header>
 
       <GiftsSubNav active="inventory" onSelect={onOpenHub} />
+
+      {live ? (
+        <GlassCard className="flex flex-col gap-2">
+          <p className="text-[12px] font-semibold text-[#ADB2D5]">
+            {custody?.deposit_instruction ??
+              'Передайте уникальный Gift кастодиану. Зачисление только после серверной проверки.'}
+          </p>
+          <input
+            value={depositId}
+            onChange={(event) => setDepositId(event.target.value)}
+            placeholder="Уникальный ID, например PlushPepe-1"
+            className="h-11 rounded-2xl border border-[#7A4DFF]/35 bg-[#11132F] px-3 text-[13px] font-semibold text-[#F8F9FF] outline-none"
+          />
+          <PrimaryButton
+            fullWidth
+            onClick={() => {
+              if (depositSubmittingRef.current) return;
+              depositSubmittingRef.current = true;
+              void marketDepositGift(depositId.trim()).then((result) => {
+                depositSubmittingRef.current = false;
+                if (result.ok) setOpenDepositId(result.data.id);
+                setDepositNotice(
+                  result.ok
+                    ? result.data.status === 'manual_review'
+                      ? result.data.last_error || 'Заявка ушла на ручную проверку'
+                      : `Статус депозита: ${result.data.status}`
+                    : result.message || 'Не удалось создать заявку',
+                );
+              });
+            }}
+          >
+            Запросить депозит
+          </PrimaryButton>
+          {openDepositId ? (
+            <SecondaryButton
+              fullWidth
+              onClick={() => {
+                void marketCancelDeposit(openDepositId).then((result) => {
+                  setDepositNotice(
+                    result.ok ? 'Заявка на депозит отменена' : result.message || 'Не удалось отменить заявку',
+                  );
+                  if (result.ok) setOpenDepositId(null);
+                });
+              }}
+            >
+              Отменить заявку на депозит
+            </SecondaryButton>
+          ) : null}
+          {depositNotice ? <p className="text-[12px] text-[#AEE1FF]">{depositNotice}</p> : null}
+        </GlassCard>
+      ) : null}
 
       <div className="flex gap-2">
         {(
@@ -144,8 +208,30 @@ function InventoryDetail({
   onBack: () => void;
   onSell: () => void;
 }) {
-  const state = useDemoGifts();
+  const state = useGiftsMarket();
   const gift = getGiftById(giftId, state);
+  const [withdrawNotice, setWithdrawNotice] = useState<string | null>(null);
+  const [openWithdrawalId, setOpenWithdrawalId] = useState<string | null>(null);
+  const [canCancelWithdrawal, setCanCancelWithdrawal] = useState(false);
+  const withdrawSubmittingRef = useRef(false);
+
+  useEffect(() => {
+    if (!isGiftsLive()) return;
+    void marketListWithdrawals()
+      .then((rows) => {
+        const open = rows.find(
+          (row) =>
+            row.gift_id === giftId &&
+            (row.status === 'locked' || row.status === 'manual_review' || row.status === 'transferring'),
+        );
+        setOpenWithdrawalId(open?.id ?? null);
+        setCanCancelWithdrawal(Boolean(open && !open.transfer_attempted && open.status !== 'transferring'));
+      })
+      .catch(() => {
+        setOpenWithdrawalId(null);
+        setCanCancelWithdrawal(false);
+      });
+  }, [giftId, gift?.status]);
 
   if (!gift) {
     return (
@@ -186,13 +272,62 @@ function InventoryDetail({
       </GlassCard>
 
       {gift.status === 'ACTIVE' ? (
-        <PrimaryButton fullWidth size="lg" onClick={onSell}>
-          Выставить на продажу
-        </PrimaryButton>
+        <>
+          <PrimaryButton fullWidth size="lg" onClick={onSell}>
+            Выставить на продажу
+          </PrimaryButton>
+          {isGiftsLive() ? (
+            <SecondaryButton
+              fullWidth
+              onClick={() => {
+                if (withdrawSubmittingRef.current) return;
+                withdrawSubmittingRef.current = true;
+                void marketWithdrawGift(gift.id).then((result) => {
+                  withdrawSubmittingRef.current = false;
+                  if (result.ok) {
+                    setOpenWithdrawalId(result.data.id);
+                    setCanCancelWithdrawal(!result.data.transfer_attempted);
+                  }
+                  setWithdrawNotice(
+                    result.ok
+                      ? result.data.status === 'manual_review'
+                        ? result.data.last_error || 'Вывод ушёл на ручную проверку'
+                        : `Статус вывода: ${result.data.status}`
+                      : result.message || 'Вывод недоступен',
+                  );
+                });
+              }}
+            >
+              Вывести из custody
+            </SecondaryButton>
+          ) : null}
+          {withdrawNotice ? <p className="text-[12px] text-[#AEE1FF]">{withdrawNotice}</p> : null}
+        </>
       ) : (
-        <SecondaryButton fullWidth disabled>
-          Заблокирован ({GIFT_CUSTODY_STATUS_LABELS[gift.status]})
-        </SecondaryButton>
+        <>
+          <SecondaryButton fullWidth disabled>
+            Заблокирован ({GIFT_CUSTODY_STATUS_LABELS[gift.status]})
+          </SecondaryButton>
+          {isGiftsLive() && canCancelWithdrawal && openWithdrawalId ? (
+            <SecondaryButton
+              fullWidth
+              onClick={() => {
+                void marketCancelWithdrawal(openWithdrawalId).then((result) => {
+                  setWithdrawNotice(
+                    result.ok ? 'Вывод отменён, подарок снова свободен' : result.message || 'Не удалось отменить вывод',
+                  );
+                  if (result.ok) {
+                    setOpenWithdrawalId(null);
+                    setCanCancelWithdrawal(false);
+                  }
+                });
+              }}
+            >
+              Отменить вывод
+            </SecondaryButton>
+          ) : null}
+          {withdrawNotice ? <p className="text-[12px] text-[#AEE1FF]">{withdrawNotice}</p> : null}
+        </>
       )}
     </div>
   );

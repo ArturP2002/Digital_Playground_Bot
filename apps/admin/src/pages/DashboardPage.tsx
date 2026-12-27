@@ -17,14 +17,26 @@ interface Dashboard {
   signups_by_day: Array<{ day: string; count: number }>;
 }
 
+interface OpsErrors {
+  outbox: Array<{ id: string; status: string; last_error: string | null }>;
+  payment_events: Array<{ id: string; event_type: string }>;
+  deposits_requires_review: Array<{ id: string; memo: string }>;
+  gifts_manual_review: Array<{ id: string; telegram_unique_id: string }>;
+  stars_requires_review: Array<{ id: string }>;
+  ledger_reconcile?: Array<{ id: string; mismatch_count: number }>;
+}
+
 export default function DashboardPage() {
   const [data, setData] = useState<Dashboard | null>(null);
+  const [ops, setOps] = useState<OpsErrors | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    api
-      .get<Dashboard>('/admin/dashboard')
-      .then((result) => setData(result.data))
+    Promise.all([api.get<Dashboard>('/admin/dashboard'), api.get<OpsErrors>('/admin/ops/errors')])
+      .then(([dashboard, errors]) => {
+        setData(dashboard.data);
+        setOps(errors.data);
+      })
       .catch((err: Error) => setError(err.message));
   }, []);
 
@@ -78,6 +90,24 @@ export default function DashboardPage() {
               </div>
             </Card>
           </div>
+          {ops ? (
+            <Card className="mt-4">
+              <div className="mb-3 text-sm font-bold">Ошибки workers и проверки</div>
+              <div className="grid grid-cols-2 gap-3 text-sm lg:grid-cols-6">
+                <div>Outbox: {ops.outbox.length}</div>
+                <div>Stars events: {ops.payment_events.length}</div>
+                <div>TON review: {ops.deposits_requires_review.length}</div>
+                <div>Gifts review: {ops.gifts_manual_review.length}</div>
+                <div>Stars review: {ops.stars_requires_review.length}</div>
+                <div>Ledger: {ops.ledger_reconcile?.length ?? 0}</div>
+              </div>
+              {ops.outbox[0] ? (
+                <div className="mt-2 text-xs text-[var(--dp-text-muted)]">
+                  Последняя ошибка outbox: {ops.outbox[0].status} · {ops.outbox[0].last_error ?? '—'}
+                </div>
+              ) : null}
+            </Card>
+          ) : null}
         </>
       ) : null}
     </div>

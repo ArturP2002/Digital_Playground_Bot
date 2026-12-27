@@ -1,10 +1,6 @@
 import { useState } from 'react';
 import { GlassCard, ScreenHeader } from '../../components/ui';
-import {
-  DEMO_ACTIVITY_7,
-  DEMO_ACTIVITY_30,
-  DEMO_PROFILE,
-} from '../../data/demoProfile';
+import { useProfileStats } from '../../data/liveProfile';
 import { triggerHaptic } from '../../lib/telegram';
 
 export interface ProfileStatsScreenProps {
@@ -18,7 +14,8 @@ type StatsPeriod = '7' | '30';
  */
 export function ProfileStatsScreen({ onBack }: ProfileStatsScreenProps) {
   const [period, setPeriod] = useState<StatsPeriod>('7');
-  const bars = period === '7' ? DEMO_ACTIVITY_7 : DEMO_ACTIVITY_30;
+  const stats = useProfileStats();
+  const bars = period === '7' ? stats.activity7 : stats.activity30;
   const maxValue = Math.max(...bars, 1);
 
   return (
@@ -69,16 +66,16 @@ export function ProfileStatsScreen({ onBack }: ProfileStatsScreenProps) {
 
       <GlassCard variant="purple" className="grid grid-cols-3 divide-x divide-[#7A4DFF]/25 text-center">
         <div className="px-2">
-          <p className="dp-tabular text-[22px] font-extrabold text-[#24E5B5]">{DEMO_PROFILE.wins}</p>
+          <p className="dp-tabular text-[22px] font-extrabold text-[#24E5B5]">{stats.wins}</p>
           <p className="mt-0.5 text-[11px] text-[#ADB2D5]">Побед</p>
         </div>
         <div className="px-2">
-          <p className="dp-tabular text-[22px] font-extrabold text-[#FF4D7E]">{DEMO_PROFILE.losses}</p>
+          <p className="dp-tabular text-[22px] font-extrabold text-[#FF4D7E]">{stats.losses}</p>
           <p className="mt-0.5 text-[11px] text-[#ADB2D5]">Поражений</p>
         </div>
         <div className="px-2">
           <p className="dp-tabular text-[22px] font-extrabold text-[#00D1FF]">
-            {DEMO_PROFILE.winRatePercent}%
+            {stats.winRatePercent}%
           </p>
           <p className="mt-0.5 text-[11px] text-[#ADB2D5]">Процент побед</p>
         </div>
@@ -87,32 +84,32 @@ export function ProfileStatsScreen({ onBack }: ProfileStatsScreenProps) {
       <GlassCard variant="default" className="flex flex-col gap-3">
         <div className="flex items-center justify-between text-[13px]">
           <span className="text-[#ADB2D5]">Сыграно игр</span>
-          <span className="dp-tabular font-bold text-[#F8F9FF]">{DEMO_PROFILE.gamesPlayed}</span>
+          <span className="dp-tabular font-bold text-[#F8F9FF]">{stats.gamesPlayed}</span>
         </div>
         <div className="h-px bg-[#7A4DFF]/15" />
         <div className="flex items-center justify-between text-[13px]">
           <span className="text-[#ADB2D5]">Лучшая серия побед</span>
-          <span className="dp-tabular font-bold text-[#24E5B5]">{DEMO_PROFILE.bestWinStreak}</span>
+          <span className="dp-tabular font-bold text-[#24E5B5]">{stats.bestWinStreak}</span>
         </div>
         <div className="h-px bg-[#7A4DFF]/15" />
         <div className="flex items-center justify-between text-[13px]">
           <span className="text-[#ADB2D5]">Личный оборот ставок</span>
           <span className="dp-tabular font-bold text-[#AEE1FF]">
-            {DEMO_PROFILE.personalVolumeTon} TON
+            {stats.personalVolumeTon} TON
           </span>
         </div>
         <div className="h-px bg-[#7A4DFF]/15" />
         <div className="flex items-center justify-between text-[13px]">
           <span className="text-[#ADB2D5]">Лучший личный выигрыш</span>
           <span className="dp-tabular font-bold text-[#24E5B5]">
-            {DEMO_PROFILE.bestPersonalWinTon} TON
+            {stats.bestPersonalWinTon} TON
           </span>
         </div>
         <div className="h-px bg-[#7A4DFF]/15" />
         <div className="flex items-center justify-between text-[13px]">
           <span className="text-[#ADB2D5]">Макс. личная ставка</span>
           <span className="dp-tabular font-bold text-[#AEE1FF]">
-            {DEMO_PROFILE.maxPersonalStakeTon} TON
+            {stats.maxPersonalStakeTon} TON
           </span>
         </div>
       </GlassCard>

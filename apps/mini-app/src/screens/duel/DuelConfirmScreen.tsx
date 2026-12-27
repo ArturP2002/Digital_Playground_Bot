@@ -1,5 +1,5 @@
 import { Shield } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   GlassCard,
   PrimaryButton,
@@ -7,9 +7,8 @@ import {
   SecondaryButton,
   StatusBadge,
 } from '../../components/ui';
+import { useDuelSession } from '../../components/duel/DuelProvider';
 import {
-  demoConfirmDuel,
-  demoStartDuelRunning,
   getDuelMatchPreview,
   type DuelRoom,
 } from '../../data/demoDuel';
@@ -32,10 +31,20 @@ export function DuelConfirmScreen({
   onConfirmed,
   onCancel,
 }: DuelConfirmScreenProps) {
+  const duel = useDuelSession();
+  const liveRoom = duel.activeRoom?.id === room.id ? duel.activeRoom : room;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const preview = getDuelMatchPreview(room);
-  const opponent = room.opponent;
+  const preview = getDuelMatchPreview(liveRoom);
+  const opponent = liveRoom.opponent;
+  const selfConfirmed = liveRoom.creator.isSelf ? liveRoom.creator.confirmed : Boolean(liveRoom.opponent?.confirmed);
+
+  useEffect(() => {
+    if (!duel.live) return;
+    if (liveRoom.status === 'running' || liveRoom.status === 'locked' || liveRoom.status === 'settled') {
+      onConfirmed();
+    }
+  }, [duel.live, liveRoom.status, onConfirmed]);
 
   if (!opponent || !preview) {
     return (
@@ -46,11 +55,11 @@ export function DuelConfirmScreen({
     );
   }
 
-  const selfIsCreator = room.creator.isSelf;
+  const selfIsCreator = liveRoom.creator.isSelf;
   const left = selfIsCreator
     ? {
-        name: room.creator.displayName,
-        stakeNanotons: room.creator.stakeNanotons,
+        name: liveRoom.creator.displayName,
+        stakeNanotons: liveRoom.creator.stakeNanotons,
         chanceHundredths: preview.creatorChanceHundredths,
         highlight: 'cyan' as const,
         badge: 'Вы',
@@ -70,8 +79,8 @@ export function DuelConfirmScreen({
         highlight: 'magenta' as const,
       }
     : {
-        name: room.creator.displayName,
-        stakeNanotons: room.creator.stakeNanotons,
+        name: liveRoom.creator.displayName,
+        stakeNanotons: liveRoom.creator.stakeNanotons,
         chanceHundredths: preview.creatorChanceHundredths,
         highlight: 'magenta' as const,
       };
@@ -80,20 +89,16 @@ export function DuelConfirmScreen({
     if (busy) return;
     setBusy(true);
     setError(null);
-    const confirmed = demoConfirmDuel(room.id);
-    if (!confirmed.ok) {
-      setBusy(false);
-      setError('Не удалось подтвердить');
-      return;
-    }
-    const started = demoStartDuelRunning(room.id);
-    setBusy(false);
-    if (!started.ok) {
-      setError('Не удалось начать матч');
-      return;
-    }
-    triggerHaptic('medium');
-    onConfirmed();
+    void duel
+      .confirm(liveRoom.id)
+      .then((next) => {
+        triggerHaptic('medium');
+        if (!duel.live || next.status === 'running' || next.status === 'locked' || next.status === 'settled') {
+          onConfirmed();
+        }
+      })
+      .catch(() => setError('Не удалось подтвердить'))
+      .finally(() => setBusy(false));
   };
 
   return (
@@ -118,7 +123,7 @@ export function DuelConfirmScreen({
           <div className="min-w-0">
             <p className="text-[12px] font-bold text-[#F8F9FF]">Контрольная сумма фиксации до старта</p>
             <p className="mt-1 break-all font-mono text-[11px] text-[#AEE1FF]">
-              {room.fairness.commitHash}
+              {liveRoom.fairness.commitHash}
             </p>
             <p className="mt-2 text-[11px] leading-snug text-[#ADB2D5]">
               Один случайный исход. При неравных ставках шансы не 50/50.
@@ -133,8 +138,8 @@ export function DuelConfirmScreen({
         </p>
       ) : null}
 
-      <PrimaryButton fullWidth size="lg" disabled={busy} onClick={confirm}>
-        Подтвердить участие
+      <PrimaryButton fullWidth size="lg" disabled={busy || selfConfirmed} onClick={confirm}>
+        {selfConfirmed ? 'Ждём подтверждение соперника' : 'Подтвердить участие'}
       </PrimaryButton>
       <SecondaryButton fullWidth onClick={onCancel}>
         Отменить

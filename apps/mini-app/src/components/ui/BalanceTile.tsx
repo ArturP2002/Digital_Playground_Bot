@@ -4,7 +4,7 @@ import { GlassCard, type GlassCardVariant } from './GlassCard';
 
 export interface BalanceTileProps {
   label: string;
-  amountNanotons: number;
+  amountNanotons: number | null;
   /** Подпись единицы / хинт под суммой. */
   hint?: string;
   variant?: GlassCardVariant;
@@ -36,7 +36,7 @@ export function BalanceTile({
         <p className="text-[12px] font-semibold text-[#ADB2D5]">{label}</p>
       </div>
       <p className="dp-tabular text-[18px] font-extrabold leading-tight tracking-tight text-[#F8F9FF]">
-        {formatTonLabel(amountNanotons)}
+        {amountNanotons == null ? '—' : formatTonLabel(amountNanotons)}
       </p>
       {hint ? <p className="text-[11px] font-medium text-[#ADB2D5]">{hint}</p> : null}
     </GlassCard>

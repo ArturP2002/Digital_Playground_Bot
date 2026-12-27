@@ -19,6 +19,8 @@ const LABELS: Record<string, string> = {
   open: 'открыт',
   closed: 'закрыт',
   confirmed: 'подтверждено',
+  reserved: 'в резерве',
+  submitted: 'отправлено',
   success: 'успешно',
   done: 'выполнен',
   SETTLED: 'завершён',

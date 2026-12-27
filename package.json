@@ -12,12 +12,19 @@
     "dev:admin": "npm --workspace=@digital-playground/admin run dev",
     "infra:up": "docker compose up -d",
     "db:migrate": "npm --workspace=@digital-playground/backend run db:migrate",
+    "db:seed-demo": "npm --workspace=@digital-playground/backend run db:seed-demo",
     "build": "npm run build --workspaces --if-present",
     "build:mini-app": "npm --workspace=@digital-playground/mini-app run build",
     "build:bot": "npm --workspace=@digital-playground/bot run build",
     "build:backend": "npm --workspace=@digital-playground/backend run build",
     "build:admin": "npm --workspace=@digital-playground/admin run build",
     "test": "npm --workspace=@digital-playground/backend run test",
-    "test:e2e:live": "npm --workspace=@digital-playground/backend run test:e2e:live"
+    "test:e2e:live": "npm --workspace=@digital-playground/backend run test:e2e:live",
+    "test:load": "npm --workspace=@digital-playground/backend run test:load",
+    "ops:reconcile": "npm --workspace=@digital-playground/backend run ops:reconcile",
+    "ops:recovery-drill": "npm --workspace=@digital-playground/backend run ops:recovery-drill",
+    "ops:load": "npm --workspace=@digital-playground/backend run ops:load",
+    "ops:backup": "bash scripts/backup-postgres.sh",
+    "ops:restore": "bash scripts/restore-postgres.sh"
   }
 }

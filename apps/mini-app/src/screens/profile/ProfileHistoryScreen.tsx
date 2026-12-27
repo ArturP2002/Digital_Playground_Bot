@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { GlassCard, ScreenHeader } from '../../components/ui';
-import { useDemoGameHistory, type ProfileHistoryStatus } from '../../data/demoGameHistory';
+import { type ProfileHistoryStatus } from '../../data/demoGameHistory';
+import { useProfileGameHistory } from '../../data/profileGameHistory';
 import type { GameKind } from '../../data/demoProfile';
 import { triggerHaptic } from '../../lib/telegram';
 
@@ -30,11 +31,11 @@ function statusColor(status: ProfileHistoryStatus): string {
 }
 
 /**
- * История игр с фильтрами и фактическим net TON из живых demo-stores.
+ * История игр с фильтрами и фактическим net TON с сервера или demo-stores.
  */
 export function ProfileHistoryScreen({ onBack }: ProfileHistoryScreenProps) {
   const [filter, setFilter] = useState<HistoryFilter>('all');
-  const history = useDemoGameHistory();
+  const history = useProfileGameHistory();
   const items = filter === 'all' ? history : history.filter((item) => item.game === filter);
 
   return (

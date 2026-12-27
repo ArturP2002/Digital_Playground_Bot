@@ -1,5 +1,5 @@
 import { Clock3, Gavel } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   GlassCard,
   PrimaryButton,
@@ -10,14 +10,15 @@ import {
 } from '../../components/ui';
 import {
   DEMO_ME_USER_ID,
-  demoPlaceAuctionBid,
   formatAuctionCountdown,
   getAuctionById,
   getGiftById,
   giftErrorMessage,
-  useDemoGifts,
-} from '../../data/demoGifts';
+  marketPlaceAuctionBid,
+  useGiftsMarket,
+} from '../../data/giftsMarket';
 import { useDemoWallet } from '../../data/demoWallet';
+import { useLiveWallet } from '../../components/wallet/WalletProvider';
 import {
   formatNanotons,
   formatTonLabel,
@@ -46,7 +47,7 @@ export function GiftAuctionsScreen({
   focusedAuctionId,
   onBackFromDetail,
 }: GiftAuctionsScreenProps) {
-  const state = useDemoGifts();
+  const state = useGiftsMarket();
   const [filter, setFilter] = useState<AuctionFilter>('all');
   const [now, setNow] = useState(Date.now());
 
@@ -178,8 +179,12 @@ function AuctionDetail({
   now: number;
   onBack: () => void;
 }) {
-  const state = useDemoGifts();
-  const wallet = useDemoWallet();
+  const state = useGiftsMarket();
+  const demoWallet = useDemoWallet();
+  const liveWallet = useLiveWallet();
+  const wallet = liveWallet.live
+    ? { availableNanotons: liveWallet.availableNanotons }
+    : demoWallet;
   const auction = getAuctionById(auctionId, state);
   const gift = auction ? getGiftById(auction.giftId, state) : undefined;
   const minBid = auction
@@ -189,6 +194,7 @@ function AuctionDetail({
     : 0;
   const [bidInput, setBidInput] = useState(() => nanotonsToInputString(minBid || 0));
   const [error, setError] = useState<string | null>(null);
+  const submittingRef = useRef(false);
 
   useEffect(() => {
     if (!auction) return;
@@ -214,22 +220,27 @@ function AuctionDetail({
 
   const placeBid = () => {
     setError(null);
+    if (submittingRef.current) return;
     if (bidNanotons == null) {
       setError('Некорректная ставка');
       return;
     }
-    const result = demoPlaceAuctionBid(auctionId, bidNanotons);
-    if (!result.ok) {
-      setError(
-        result.error === 'INSUFFICIENT_FUNDS'
-          ? 'Недостаточно TON'
-          : result.error === 'BID_TOO_LOW'
-            ? `Минимум ${formatTonLabel(minBid)}`
-            : giftErrorMessage(result.error),
-      );
-      return;
-    }
-    triggerHaptic('medium');
+    submittingRef.current = true;
+    void marketPlaceAuctionBid(auctionId, bidNanotons).then((result) => {
+      submittingRef.current = false;
+      if (!result.ok) {
+        setError(
+          result.error === 'INSUFFICIENT_FUNDS'
+            ? 'Недостаточно TON'
+            : result.error === 'BID_TOO_LOW'
+              ? `Минимум ${formatTonLabel(minBid)}`
+              : result.message || giftErrorMessage(result.error),
+        );
+        return;
+      }
+      triggerHaptic('medium');
+      if (liveWallet.live) void liveWallet.refresh();
+    });
   };
 
   return (

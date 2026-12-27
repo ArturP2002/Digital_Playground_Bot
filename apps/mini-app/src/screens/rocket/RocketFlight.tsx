@@ -13,6 +13,10 @@ export interface RocketFlightProps {
   phase: RocketFlightPhase;
   /** Unix ms старта RUNNING (общий для всех клиентов). */
   startAtMs?: number | null;
+  /** Серверный elapsed на момент снимка. */
+  elapsedMs?: number | null;
+  /** Локальное время получения серверного elapsed. */
+  elapsedReceivedAtMs?: number | null;
   /** Заморозка после краша (ms от старта). */
   crashElapsedMs?: number | null;
   /**
@@ -65,6 +69,8 @@ export function RocketFlight({
   roundId,
   phase,
   startAtMs = null,
+  elapsedMs = null,
+  elapsedReceivedAtMs = null,
   crashElapsedMs = null,
   multiplierMilli,
   cashedOut = false,
@@ -89,18 +95,24 @@ export function RocketFlight({
     if (phase === 'crashed') {
       const frozenMs =
         crashElapsedMs ??
+        elapsedMs ??
         (startAtMs != null ? Math.max(0, Date.now() - startAtMs) : 0);
       setElapsedSec(frozenMs / 1000);
       return;
     }
 
-    if (phase !== 'running' || startAtMs == null) return;
+    if (phase !== 'running') return;
+    if (elapsedMs == null && startAtMs == null) return;
 
     let frameId = 0;
     let active = true;
     const tick = () => {
       if (!active) return;
-      const ms = Math.max(0, Date.now() - startAtMs);
+      const rawMs =
+        elapsedMs != null
+          ? elapsedMs + Math.max(0, Date.now() - (elapsedReceivedAtMs ?? Date.now()))
+          : Math.max(0, Date.now() - (startAtMs ?? Date.now()));
+      const ms = crashElapsedMs != null ? Math.min(rawMs, crashElapsedMs) : rawMs;
       setElapsedSec(ms / 1000);
       frameId = requestAnimationFrame(tick);
     };
@@ -109,7 +121,7 @@ export function RocketFlight({
       active = false;
       cancelAnimationFrame(frameId);
     };
-  }, [phase, startAtMs, crashElapsedMs, roundId]);
+  }, [phase, startAtMs, elapsedMs, elapsedReceivedAtMs, crashElapsedMs, roundId]);
 
   const displayMilli: MultiplierMilli =
     multiplierMilli ??

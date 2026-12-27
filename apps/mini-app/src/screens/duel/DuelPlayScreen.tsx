@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ScreenHeader } from '../../components/ui';
+import { useDuelSession } from '../../components/duel/DuelProvider';
 import {
   demoSettleDuel,
   getDemoDuelSnapshot,
@@ -31,6 +32,8 @@ const REVEAL_HOLD_MS = 1100;
  * Neon Clash: анимация не выбирает победителя — только раскрывает settle.
  */
 export function DuelPlayScreen({ room, onSettled }: DuelPlayScreenProps) {
+  const duel = useDuelSession();
+  const liveRoom = duel.activeRoom?.id === room.id ? duel.activeRoom : room;
   const [phase, setPhase] = useState<DuelArenaPhase>('countdown');
   const [winner, setWinner] = useState<DuelArenaWinner | null>(null);
   const [countdownKey, setCountdownKey] = useState(0);
@@ -40,16 +43,16 @@ export function DuelPlayScreen({ room, onSettled }: DuelPlayScreenProps) {
   const onSettledRef = useRef(onSettled);
   onSettledRef.current = onSettled;
 
-  const preview = getDuelMatchPreview(room);
-  const opponent = room.opponent;
-  const selfIsCreator = room.creator.isSelf;
+  const preview = getDuelMatchPreview(liveRoom);
+  const opponent = liveRoom.opponent;
+  const selfIsCreator = liveRoom.creator.isSelf;
 
   const blueName = selfIsCreator
-    ? room.creator.displayName
+    ? liveRoom.creator.displayName
     : (opponent?.displayName ?? 'Вы');
   const pinkName = selfIsCreator
     ? (opponent?.displayName ?? 'Соперник')
-    : room.creator.displayName;
+    : liveRoom.creator.displayName;
 
   /** blue = левый боец = «вы» в текущем UI; pink = соперник. */
   const mapWinner = (winnerSide: 'A' | 'B'): DuelArenaWinner => {
@@ -91,30 +94,36 @@ export function DuelPlayScreen({ room, onSettled }: DuelPlayScreenProps) {
     setPhase('countdown');
     setWinner(null);
     setCountdownKey((k) => k + 1);
-  }, [room.id]);
+  }, [liveRoom.id]);
 
   useEffect(() => {
-    if (room.status === 'settled') {
+    if (liveRoom.status === 'settled') {
       // Матч уже добит (локально или снаружи). Если reveal ещё не запущен — стартуем.
       if (settledRef.current || notifiedRef.current || revealTimerRef.current !== null) {
         return;
       }
-      const snap = getDemoDuelSnapshot();
-      const hist = snap.history.find((h) => h.roomId === room.id);
-      const side = snap.rooms.find((r) => r.id === room.id)?.winnerSide ?? null;
-      if (!hist) return;
+      const hist = duel.live
+        ? duel.history.find((h) => h.roomId === liveRoom.id) ?? null
+        : getDemoDuelSnapshot().history.find((h) => h.roomId === liveRoom.id);
+      const side = liveRoom.winnerSide;
+      if (!hist) {
+        if (duel.live) void duel.loadRoom(liveRoom.id);
+        return;
+      }
       settledRef.current = true;
       if (side) beginReveal(side, hist);
       else publish(hist);
       return;
     }
 
-    if (room.status !== 'running' && room.status !== 'locked') return;
+    if (liveRoom.status !== 'running' && liveRoom.status !== 'locked') return;
+
+    if (duel.live) return;
 
     const finishWithSettle = () => {
       if (settledRef.current || notifiedRef.current) return;
 
-      const result = demoSettleDuel(room.id);
+      const result = demoSettleDuel(liveRoom.id);
       if (!result.ok) {
         // Не ставим settledRef: даём шанс повторить (visibility / fallback).
         return;
@@ -146,19 +155,21 @@ export function DuelPlayScreen({ room, onSettled }: DuelPlayScreenProps) {
     };
     // beginReveal / publish замыкаются на актуальный room.id
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [room.id, room.status]);
+  }, [duel, liveRoom.id, liveRoom.status]);
 
   // Fallback: если reveal-таймер потерялся, всё равно уходим на результат.
   useEffect(() => {
-    if (room.status !== 'settled' || notifiedRef.current) return;
+    if (liveRoom.status !== 'settled' || notifiedRef.current) return;
     if (revealTimerRef.current !== null) return;
-    const hist = getDemoDuelSnapshot().history.find((h) => h.roomId === room.id);
+    const hist = duel.live
+      ? duel.history.find((h) => h.roomId === liveRoom.id)
+      : getDemoDuelSnapshot().history.find((h) => h.roomId === liveRoom.id);
     if (!hist) return;
     const timer = window.setTimeout(() => {
       if (!notifiedRef.current) publish(hist);
     }, REVEAL_HOLD_MS + 200);
     return () => window.clearTimeout(timer);
-  }, [room.status, room.id]);
+  }, [duel, liveRoom.status, liveRoom.id]);
 
   useEffect(
     () => () => {
@@ -193,7 +204,7 @@ export function DuelPlayScreen({ room, onSettled }: DuelPlayScreenProps) {
         left={{
           name: blueName,
           stakeNanotons: selfIsCreator
-            ? room.creator.stakeNanotons
+            ? liveRoom.creator.stakeNanotons
             : opponent.stakeNanotons,
           chanceHundredths: selfIsCreator
             ? preview.creatorChanceHundredths
@@ -205,7 +216,7 @@ export function DuelPlayScreen({ room, onSettled }: DuelPlayScreenProps) {
           name: pinkName,
           stakeNanotons: selfIsCreator
             ? opponent.stakeNanotons
-            : room.creator.stakeNanotons,
+            : liveRoom.creator.stakeNanotons,
           chanceHundredths: selfIsCreator
             ? preview.opponentChanceHundredths
             : preview.creatorChanceHundredths,

@@ -6,9 +6,9 @@ import {
   ScreenHeader,
   StatusBadge,
 } from '../../components/ui';
+import { useRocketSession } from '../../components/rocket/RocketProvider';
 import {
   getSelfRocketPlayer,
-  ROCKET_MIN_PLAYERS,
   type RocketRound,
 } from '../../data/demoRocket';
 import { formatTonLabel } from '../../lib/nanotons';
@@ -30,6 +30,7 @@ export function RocketAcceptedScreen({
   onContinue,
   onBack,
 }: RocketAcceptedScreenProps) {
+  const rocket = useRocketSession();
   const self = getSelfRocketPlayer(round);
   const pool = computeRocketPool(round.bankNanotons);
 
@@ -68,7 +69,7 @@ export function RocketAcceptedScreen({
         <Row label="Банк раунда" value={formatTonLabel(round.bankNanotons)} />
         <Row
           label="Игроков"
-          value={`${round.players.length} / ${ROCKET_MIN_PLAYERS}`}
+          value={`${round.players.length} / ${rocket.minPlayers}`}
         />
         <Row
           label="Приз после 4% (оценка)"

@@ -1,6 +1,6 @@
 import { Plus } from 'lucide-react';
+import { formatHeaderTonNanotons, useHeaderTonNanotons } from '../wallet/WalletProvider';
 import { useDemoWallet } from '../../data/demoWallet';
-import { formatNanotons } from '../../lib/nanotons';
 import { triggerHaptic } from '../../lib/telegram';
 
 export interface TonBalancePillProps {
@@ -11,7 +11,8 @@ export interface TonBalancePillProps {
  * Пилюля доступного баланса TON в шапке каталога игр.
  */
 export function TonBalancePill({ onClick }: TonBalancePillProps) {
-  const { availableNanotons } = useDemoWallet();
+  const { availableNanotons: demoAvailable } = useDemoWallet();
+  const availableNanotons = useHeaderTonNanotons(demoAvailable);
 
   return (
     <button
@@ -41,7 +42,7 @@ export function TonBalancePill({ onClick }: TonBalancePillProps) {
           <path d="M12 6.5V18.2" stroke="#F8F9FF" strokeWidth="1.9" strokeLinecap="round" />
         </svg>
       </span>
-      <span className="dp-tabular">{formatNanotons(availableNanotons)} TON</span>
+      <span className="dp-tabular">{formatHeaderTonNanotons(availableNanotons)} TON</span>
       <span className="flex h-5 w-5 items-center justify-center rounded-full border border-[#AEE1FF]/35 bg-[#21204D] text-[#AEE1FF]">
         <Plus className="h-3 w-3" />
       </span>

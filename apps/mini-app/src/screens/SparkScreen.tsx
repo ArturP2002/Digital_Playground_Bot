@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { pushDemoNotification } from '../data/demoNotifications';
+import { getStoredSessionToken } from '../lib/api';
+import { refreshLiveNotifications } from '../data/liveNotifications';
 import type { CosmeticItem, SpkPackage, StarsOrder } from '../lib/api';
 import { formatSpk } from '../lib/sparkFormat';
 import { setTelegramBackButton, triggerHaptic } from '../lib/telegram';
@@ -74,15 +76,19 @@ export function SparkScreen({ onClose, displayName = 'Вы', photoUrl }: SparkSc
 
   const handlePaid = useCallback(
     (order: StarsOrder) => {
-      pushDemoNotification({
-        id: `n-spark-${order.id}`,
-        kind: 'system',
-        title: 'SPARK начислены',
-        preview: `${formatSpk(order.spk_amount, { withSign: true })} после оплаты Stars`,
-        body: `Оплата ${order.stars_price} Stars подтверждена сервером. На баланс зачислено ${formatSpk(order.spk_amount)}. SPARK покупается только за Telegram Stars и тратится на косметику.`,
-        deepLink: { type: 'spark' },
-        metaLabel: formatSpk(order.spk_amount, { withSign: true }),
-      });
+      if (getStoredSessionToken()) {
+        void refreshLiveNotifications().catch(() => undefined);
+      } else {
+        pushDemoNotification({
+          id: `n-spark-${order.id}`,
+          kind: 'system',
+          title: 'SPARK начислены',
+          preview: `${formatSpk(order.spk_amount, { withSign: true })} после оплаты Stars`,
+          body: `Оплата ${order.stars_price} Stars подтверждена сервером. На баланс зачислено ${formatSpk(order.spk_amount)}. SPARK покупается только за Telegram Stars и тратится на косметику.`,
+          deepLink: { type: 'spark' },
+          metaLabel: formatSpk(order.spk_amount, { withSign: true }),
+        });
+      }
       replaceTop({ name: 'success', spkAmount: order.spk_amount });
     },
     [replaceTop],
@@ -189,15 +195,19 @@ export function SparkScreen({ onClose, displayName = 'Вы', photoUrl }: SparkSc
         photoUrl={photoUrl}
         onBack={goBack}
         onPurchased={(item) => {
-          pushDemoNotification({
-            id: `n-spk-item-${item.id}`,
-            kind: 'system',
-            title: 'Улучшение куплено',
-            preview: `${item.title} · ${formatSpk(item.price_spk)}`,
-            body: `Предмет «${item.title}» добавлен в инвентарь SPARK. Его можно применить в профиле. Покупка списывает только SPARK, без TON.`,
-            deepLink: { type: 'spark' },
-            metaLabel: formatSpk(item.price_spk),
-          });
+          if (getStoredSessionToken()) {
+            void refreshLiveNotifications().catch(() => undefined);
+          } else {
+            pushDemoNotification({
+              id: `n-spk-item-${item.id}`,
+              kind: 'system',
+              title: 'Улучшение куплено',
+              preview: `${item.title} · ${formatSpk(item.price_spk)}`,
+              body: `Предмет «${item.title}» добавлен в инвентарь SPARK. Его можно применить в профиле. Покупка списывает только SPARK, без TON.`,
+              deepLink: { type: 'spark' },
+              metaLabel: formatSpk(item.price_spk),
+            });
+          }
           setStack([{ name: 'home' }, { name: 'inventory' }, { name: 'item', itemId: item.id }]);
         }}
         onInsufficient={(item, balance) => replaceTop({ name: 'insufficient', item, balance })}

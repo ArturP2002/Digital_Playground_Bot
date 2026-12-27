@@ -8,14 +8,22 @@
     "start": "node dist/main.js",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx src/db/migrate.ts",
-    "test": "tsx --test src/**/*.test.ts",
-    "test:e2e:live": "tsx src/e2e/live-acceptance.ts"
+    "db:seed-demo": "tsx src/db/seed-demo.ts",
+    "test": "tsx --test --test-concurrency=1 $(find src -name '*.test.ts' | LC_ALL=C sort)",
+    "test:e2e:live": "tsx src/e2e/live-acceptance.ts",
+    "test:load": "tsx --test src/ops/ops.test.ts",
+    "ops:reconcile": "tsx src/ops/reconcile-cli.ts",
+    "ops:recovery-drill": "tsx src/ops/recovery-cli.ts",
+    "ops:load": "tsx src/ops/load-cli.ts"
   },
   "dependencies": {
     "@nestjs/common": "^11.0.12",
     "@nestjs/core": "^11.0.12",
     "@nestjs/platform-express": "^11.0.12",
     "@nestjs/throttler": "^6.8.0",
+    "@ton/core": "^0.63.1",
+    "@ton/crypto": "^4.0.2",
+    "@ton/ton": "^16.3.0",
     "bullmq": "^6.9.0",
     "class-transformer": "^0.5.1",
     "class-validator": "^0.15.1",
@@ -24,11 +32,13 @@
     "ioredis": "^6.2.0",
     "postgres": "^4.3.0",
     "reflect-metadata": "^0.2.2",
-    "rxjs": "^7.8.2"
+    "rxjs": "^7.8.2",
+    "ws": "^8.23.4"
   },
   "devDependencies": {
     "@types/express": "^5.0.6",
     "@types/node": "^22.13.0",
+    "@types/ws": "^8.18.2",
     "drizzle-kit": "^0.31.11",
     "tsx": "^4.19.3",
     "typescript": "^5.7.3"

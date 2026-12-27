@@ -87,7 +87,7 @@ export interface BallHistoryItem {
   roundId: string;
   selfSectors: BallSector[];
   selfStakeNanotons: number;
-  winningSector: BallSector;
+  winningSector: BallSector | null;
   jackpotInNanotons: number;
   newBetsNanotons: number;
   feeNanotons: number;
@@ -95,11 +95,11 @@ export interface BallHistoryItem {
   jackpotOutNanotons: number;
   payoutNanotons: number;
   netNanotons: number;
-  /** win — ставка на сектор; loss — не угадал; carry — никто не угадал (J перенесён). */
-  outcome: 'win' | 'loss' | 'carry';
+  /** win — ставка на сектор; loss — не угадал; carry — никто не угадал; refund — отмена до спина. */
+  outcome: 'win' | 'loss' | 'carry' | 'refund';
   playersCount: number;
   commitHash: string;
-  secretSeed: string;
+  secretSeed: string | null;
   createdAt: string;
   timeLabel: string;
 }
@@ -678,6 +678,18 @@ function notifyBallSettlement(item: BallHistoryItem) {
       body: `Выпал сектор ${item.winningSector}. Ваши сектора: ${sectors}. Ставка ${formatTonLabel(item.selfStakeNanotons)}. Призовой фонд после комиссии 4% с новых ставок: ${formatTonLabel(item.prizeNanotons)}. На баланс зачислено ${formatTonLabel(item.payoutNanotons)}. Перенесённый джекпот повторно комиссией не облагается.`,
       deepLink: { type: 'game', game: 'ball' },
       metaLabel: formatTonLabel(item.netNanotons, { withSign: true }),
+    });
+    return;
+  }
+  if (item.outcome === 'refund') {
+    pushDemoNotification({
+      id: `n-ball-${item.roundId}`,
+      kind: 'game',
+      title: 'Игра с шаром: возврат ставки',
+      preview: `${formatTonLabel(item.payoutNanotons)} возвращены`,
+      body: 'Раунд отменён до вращения. Новые ставки возвращены без комиссии, джекпот сохранён.',
+      deepLink: { type: 'game', game: 'ball' },
+      metaLabel: 'Возврат',
     });
     return;
   }

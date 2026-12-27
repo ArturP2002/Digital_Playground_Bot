@@ -25,12 +25,49 @@ if (!INTERNAL_API_TOKEN) {
 
 const bot = new Bot(BOT_TOKEN);
 
+function miniAppUrlWithStartParam(startParam?: string): string {
+  if (!startParam) return MINI_APP_URL;
+  try {
+    const url = new URL(MINI_APP_URL);
+    url.searchParams.set('tgWebAppStartParam', startParam);
+    return url.toString();
+  } catch {
+    const join = MINI_APP_URL.includes('?') ? '&' : '?';
+    return `${MINI_APP_URL}${join}tgWebAppStartParam=${encodeURIComponent(startParam)}`;
+  }
+}
+
+function resolveStartParam(payload: string): string {
+  if (payload.startsWith('duel_') || payload.startsWith('n_')) return payload;
+  return '';
+}
+
+function startButtonText(startParam: string): string {
+  if (startParam.startsWith('duel_')) return 'Открыть приглашение в Дуэль';
+  return 'Открыть Gaming & Gifts';
+}
+
+function startGreeting(startParam: string): string {
+  if (startParam.startsWith('duel_')) {
+    return 'Вас пригласили в приватную Дуэль. Откройте Mini App, чтобы войти в ту же комнату.';
+  }
+  if (startParam.startsWith('n_')) {
+    return 'Откройте Mini App, чтобы перейти в нужный раздел.';
+  }
+  return 'Добро пожаловать в Digital Playground (Gaming & Gifts)!';
+}
+
 bot.command('start', async (ctx) => {
-  const keyboard = new InlineKeyboard().webApp('Открыть Gaming & Gifts', MINI_APP_URL);
+  const payload = typeof ctx.match === 'string' ? ctx.match.trim() : '';
+  const startParam = resolveStartParam(payload);
+  const keyboard = new InlineKeyboard().webApp(
+    startButtonText(startParam),
+    miniAppUrlWithStartParam(startParam || undefined),
+  );
 
   await ctx.reply(
     [
-      'Добро пожаловать в Digital Playground (Gaming & Gifts)!',
+      startGreeting(startParam),
       '',
       'Играй в Ракету, Дуэль и Игру с шаром, собирай и обменивай подарки Telegram прямо в мини-приложении.',
       'Вопросы по оплате Stars: /paysupport',

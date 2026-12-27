@@ -8,13 +8,15 @@ import {
   VisualAsset,
 } from '../../components/ui';
 import {
-  demoCancelListing,
   DEMO_ME_USER_ID,
   getGiftById,
   getMyListings,
-  useDemoGifts,
+  giftErrorMessage,
+  isGiftsLive,
+  marketCancelListing,
+  useGiftsMarket,
   type ListingStatus,
-} from '../../data/demoGifts';
+} from '../../data/giftsMarket';
 import { formatTonLabel } from '../../lib/nanotons';
 import { triggerHaptic } from '../../lib/telegram';
 import { GiftsSubNav, type GiftsHubTab } from './GiftsSubNav';
@@ -37,8 +39,9 @@ export function GiftMyListingsScreen({
   onOpenOffers,
   onSellFromInventory,
 }: GiftMyListingsScreenProps) {
-  const state = useDemoGifts();
+  const state = useGiftsMarket();
   const [filter, setFilter] = useState<ListFilter>('active');
+  const [cancelError, setCancelError] = useState<string | null>(null);
   const mine = getMyListings(state, filter as ListingStatus);
   const incomingOffers = state.offers.filter((o) => {
     if (o.status !== 'pending') return false;
@@ -52,10 +55,18 @@ export function GiftMyListingsScreen({
         <h1 className="text-[24px] font-extrabold tracking-tight text-[#F8F9FF]">
           Мои объявления
         </h1>
-        <p className="mt-0.5 text-[12px] text-[#ADB2D5]">Фиксированные продажи · демо</p>
+        <p className="mt-0.5 text-[12px] text-[#ADB2D5]">
+          Фиксированные продажи{isGiftsLive() ? '' : ' · демо'}
+        </p>
       </header>
 
       <GiftsSubNav active="listings" onSelect={onOpenHub} />
+
+      {cancelError ? (
+        <p className="text-[12px] font-semibold text-[#FF4D7E]" role="alert">
+          {cancelError}
+        </p>
+      ) : null}
 
       {incomingOffers.length > 0 ? (
         <GlassCard variant="magenta" className="flex items-center justify-between gap-3">
@@ -170,8 +181,14 @@ export function GiftMyListingsScreen({
                       fullWidth
                       size="md"
                       onClick={() => {
-                        demoCancelListing(listing.id);
-                        triggerHaptic('light');
+                        void marketCancelListing(listing.id).then((result) => {
+                          if (!result.ok) {
+                            setCancelError(result.message || giftErrorMessage(result.error));
+                            return;
+                          }
+                          setCancelError(null);
+                          triggerHaptic('light');
+                        });
                       }}
                     >
                       Снять с продажи

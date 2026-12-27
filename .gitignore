@@ -14,6 +14,11 @@ out/
 .env
 .env.local
 .env.*.local
+.env.production
+.env.staging
+backups/
+apps/backend/backups/
+deploy/certs/
 
 # Logs
 logs/

@@ -1,9 +1,20 @@
 import { useCallback, useEffect, useState } from 'react';
+import { TonConnectUIProvider } from '@tonconnect/ui-react';
+import { BallProvider } from './components/ball/BallProvider';
+import { DuelProvider } from './components/duel/DuelProvider';
+import { GiftsProvider } from './components/gifts/GiftsProvider';
+import { RocketProvider } from './components/rocket/RocketProvider';
 import { SparkProvider } from './components/spark/SparkProvider';
+import { WalletProvider } from './components/wallet/WalletProvider';
 import { SplashScreen } from './components/splash/SplashScreen';
 import { BottomNav, type NavTabId } from './components/ui';
 import { hydrateDemoRuntime } from './data/demoPersist';
 import type { NotificationDeepLink } from './data/demoNotifications';
+import {
+  refreshLiveNotifications,
+  startLiveNotificationsPolling,
+  stopLiveNotificationsPolling,
+} from './data/liveNotifications';
 import {
   authenticateTelegram,
   fetchAdminAccess,
@@ -13,6 +24,7 @@ import {
 } from './lib/api';
 import {
   getTelegramInitData,
+  getTelegramStartParam,
   initTelegramWebApp,
   type NormalizedTelegramUser,
 } from './lib/telegram';
@@ -101,6 +113,7 @@ export function App() {
   const [sparkOpen, setSparkOpen] = useState(false);
   const [adminOpen, setAdminOpen] = useState(false);
   const [adminAllowed, setAdminAllowed] = useState(false);
+  const [duelInvite, setDuelInvite] = useState<string | null>(null);
 
   const selectTab = useCallback(
     (tab: NavTabId) => {
@@ -255,6 +268,29 @@ export function App() {
           }
         }
         if (cancelled) return;
+        const startParam = getTelegramStartParam();
+        if (startParam?.startsWith('duel_')) {
+          setDuelInvite(startParam);
+          setGamesFlow('duel');
+          setActiveTab('games');
+        } else if (startParam === 'n_wallet') {
+          setActiveTab('wallet');
+        } else if (startParam === 'n_gifts') {
+          setGiftsSection('catalog');
+          setActiveTab('gifts');
+        } else if (startParam === 'n_rocket' || startParam === 'n_duel' || startParam === 'n_ball') {
+          setGamesFlow(startParam.slice(2) as 'rocket' | 'duel' | 'ball');
+          setActiveTab('games');
+        } else if (startParam === 'n_profile') {
+          setActiveTab('profile');
+        } else if (startParam === 'n_spark') {
+          setSparkOpen(true);
+        }
+        if (getStoredSessionToken()) {
+          void refreshLiveNotifications().catch(() => undefined);
+          startLiveNotificationsPolling();
+        }
+        if (cancelled) return;
         setProgress(45);
         setStatusText('Загрузка активов арены...');
 
@@ -291,6 +327,7 @@ export function App() {
     return () => {
       cancelled = true;
       cleanupTelegram?.();
+      stopLiveNotificationsPolling();
     };
   }, []);
 
@@ -320,7 +357,16 @@ export function App() {
         </>
       )}
 
+      <TonConnectUIProvider
+        manifestUrl={`${window.location.origin}/tonconnect-manifest.json`}
+        language="ru"
+      >
       <SparkProvider enabled={!showSplash}>
+      <WalletProvider enabled={!showSplash}>
+      <DuelProvider enabled={!showSplash}>
+      <RocketProvider enabled={!showSplash}>
+      <BallProvider enabled={!showSplash}>
+      <GiftsProvider enabled={!showSplash}>
       <div
         className="min-h-dvh w-full bg-[#0B0F24] text-[#F8F9FF]"
         style={{
@@ -374,6 +420,7 @@ export function App() {
                   onNavigateTab={selectTab}
                   initialFlow={gamesFlow}
                   onFlowChange={setGamesFlow}
+                  duelInvite={duelInvite}
                 />
               )}
               {activeTab === 'profile' && (
@@ -400,7 +447,13 @@ export function App() {
           <BottomNav activeTab={activeTab} onSelect={selectTab} />
         ) : null}
       </div>
+      </GiftsProvider>
+      </BallProvider>
+      </RocketProvider>
+      </DuelProvider>
+      </WalletProvider>
       </SparkProvider>
+      </TonConnectUIProvider>
     </>
   );
 }

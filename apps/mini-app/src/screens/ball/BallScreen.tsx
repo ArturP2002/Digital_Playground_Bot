@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useBallSession } from '../../components/ball/BallProvider';
 import {
   demoClearSettledBallRound,
   demoEnsureOpenBallRound,
-  demoSettleActiveBallIfNeeded,
-  getCurrentBallRound,
   getSelfBallPlayer,
-  useDemoBall,
   type BallHistoryItem,
+  type BallRound,
 } from '../../data/demoBall';
 import { setTelegramBackButton, triggerHaptic } from '../../lib/telegram';
 import { BallBettingScreen } from './BallBettingScreen';
@@ -15,9 +14,6 @@ import { BallLobbyScreen } from './BallLobbyScreen';
 import { BallResultScreen } from './BallResultScreen';
 import { BallSectorsScreen } from './BallSectorsScreen';
 import { BallSpinScreen } from './BallSpinScreen';
-
-/** Счётчик монтирований — отличить StrictMode remount от реального unmount. */
-let ballUnmountGen = 0;
 
 export type BallSection =
   | 'lobby'
@@ -35,23 +31,67 @@ export interface BallScreenProps {
  * Nested-роутер «Игры с шаром» (экраны 21–28) + Telegram BackButton.
  */
 export function BallScreen({ onExit }: BallScreenProps) {
-  const ball = useDemoBall();
+  const ball = useBallSession();
   const [section, setSection] = useState<BallSection>('lobby');
   const [lastResult, setLastResult] = useState<BallHistoryItem | null>(null);
+  const [playRound, setPlayRound] = useState<BallRound | null>(ball.round);
 
-  const round = getCurrentBallRound(ball);
+  const round = playRound ?? ball.round;
 
   useEffect(() => {
-    demoEnsureOpenBallRound();
-  }, []);
+    if (!ball.live) demoEnsureOpenBallRound();
+  }, [ball.live]);
 
+  useEffect(() => {
+    if (section === 'lobby' || section === 'history') {
+      setPlayRound(null);
+      return;
+    }
+    if (section === 'result') {
+      return;
+    }
+    if (ball.round && (!playRound || ball.round.id === playRound.id)) {
+      setPlayRound(ball.round);
+    }
+  }, [ball.round, playRound, section]);
+
+  const loadBallRound = ball.loadRound;
+  const playRoundId = playRound?.id ?? null;
+  const playRoundStatus = playRound?.status ?? null;
+  useEffect(() => {
+    if (!playRoundId || !ball.live) return;
+    if (section !== 'betting' && section !== 'spin') return;
+    if (ball.round?.id === playRoundId) return;
+    if (playRoundStatus === 'settled' || playRoundStatus === 'cancelled') return;
+    let cancelled = false;
+    const pull = () => {
+      void loadBallRound(playRoundId)
+        .then((next) => {
+          if (!cancelled) setPlayRound(next);
+        })
+        .catch(() => undefined);
+    };
+    pull();
+    const timer = window.setInterval(pull, 400);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [ball.live, ball.round?.id, loadBallRound, playRoundId, playRoundStatus, section]);
+
+  const refreshBall = ball.refresh;
   const goLobby = useCallback(() => {
     triggerHaptic('light');
-    demoClearSettledBallRound();
-    demoEnsureOpenBallRound();
+    if (!ball.live) {
+      demoClearSettledBallRound();
+      demoEnsureOpenBallRound();
+    } else {
+      void refreshBall(true);
+    }
     setLastResult(null);
+    setPlayRound(null);
     setSection('lobby');
-  }, []);
+  }, [ball.live, refreshBall]);
 
   const handleBack = useCallback(() => {
     if (section === 'lobby') {
@@ -59,7 +99,6 @@ export function BallScreen({ onExit }: BallScreenProps) {
       return;
     }
     if (section === 'spin') {
-      // Во время вращения назад не уходим.
       return;
     }
     if (section === 'result') {
@@ -90,33 +129,21 @@ export function BallScreen({ onExit }: BallScreenProps) {
     return setTelegramBackButton(true, handleBack);
   }, [section, onExit, handleBack]);
 
-  // Resume при входе, если уже в активном раунде.
   useEffect(() => {
-    const current = getCurrentBallRound();
+    const current = ball.round;
     if (!current) return;
     const self = getSelfBallPlayer(current);
     if (!self) return;
     if (current.status === 'running') {
+      setPlayRound(current);
       setSection('spin');
       return;
     }
     if (current.status === 'locked' || current.status === 'open') {
+      setPlayRound(current);
       setSection('betting');
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- только при монтировании
-  }, []);
-
-  // Уход с вкладки mid-spin → settle, не оставлять locked.
-  useEffect(() => {
-    ballUnmountGen += 1;
-    const gen = ballUnmountGen;
-    return () => {
-      queueMicrotask(() => {
-        if (ballUnmountGen === gen) {
-          demoSettleActiveBallIfNeeded();
-        }
-      });
-    };
   }, []);
 
   if (section === 'sectors') {

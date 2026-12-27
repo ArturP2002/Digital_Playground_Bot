@@ -1,5 +1,5 @@
 import { History, Plus, Swords } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   GlassCard,
   PlayerAvatar,
@@ -8,11 +8,7 @@ import {
   SecondaryButton,
   StatusBadge,
 } from '../../components/ui';
-import {
-  listMyOpenDuels,
-  listOpenPublicDuels,
-  useDemoDuel,
-} from '../../data/demoDuel';
+import { useDuelSession } from '../../components/duel/DuelProvider';
 import { formatTonLabel } from '../../lib/nanotons';
 import { triggerHaptic } from '../../lib/telegram';
 
@@ -36,10 +32,22 @@ export function DuelLobbyScreen({
   onOpenHistory,
   onResumeRoom,
 }: DuelLobbyScreenProps) {
-  const duel = useDemoDuel();
+  const duel = useDuelSession();
   const [tab, setTab] = useState<LobbyTab>('public');
-  const publicRooms = useMemo(() => listOpenPublicDuels(duel), [duel]);
-  const myRooms = useMemo(() => listMyOpenDuels(duel), [duel]);
+  const publicRooms = useMemo(() => duel.publicRooms, [duel.publicRooms]);
+  const myRooms = useMemo(() => duel.myRooms, [duel.myRooms]);
+
+  useEffect(() => {
+    void duel.refresh();
+  }, [duel.refresh]);
+
+  useEffect(() => {
+    if (!duel.live) return;
+    const timer = window.setInterval(() => {
+      void duel.refresh({ quiet: true });
+    }, 6000);
+    return () => window.clearInterval(timer);
+  }, [duel.live, duel.refresh]);
 
   return (
     <div className="mx-auto flex w-full max-w-[430px] flex-col gap-4 px-4 pt-3 pb-4">

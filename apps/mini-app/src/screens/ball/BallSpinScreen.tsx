@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useBallSession } from '../../components/ball/BallProvider';
 import { GlassCard, ScreenHeader } from '../../components/ui';
 import {
   demoPeekBallWinningSector,
@@ -8,7 +9,6 @@ import {
   getSelfBallPlayer,
   type BallHistoryItem,
   type BallRound,
-  useDemoBall,
 } from '../../data/demoBall';
 import { formatTonLabel } from '../../lib/nanotons';
 import { computeBallPool, type BallSector } from '../../lib/ballMath';
@@ -33,26 +33,51 @@ export function BallSpinScreen({
   round: roundProp,
   onSettled,
 }: BallSpinScreenProps) {
-  const ball = useDemoBall();
+  const ball = useBallSession();
+  const [trackedRound, setTrackedRound] = useState(roundProp);
   const round =
-    ball.currentRound?.id === roundProp.id ? ball.currentRound : roundProp;
+    ball.round?.id === roundProp.id
+      ? ball.round
+      : trackedRound.id === roundProp.id
+        ? trackedRound
+        : roundProp;
 
   const [phase, setPhase] = useState<BallGamePhase>('betting');
   const [winningSector, setWinningSector] = useState<BallSector | null>(null);
   const notifiedRef = useRef(false);
   const flowStartedRef = useRef(false);
+  const animationDoneRef = useRef(false);
+  const pendingHistoryRef = useRef<BallHistoryItem | null>(null);
+  const resolveTimerRef = useRef<number | null>(null);
   const onSettledRef = useRef(onSettled);
   onSettledRef.current = onSettled;
+  const loadRound = ball.loadRound;
 
   const self = getSelfBallPlayer(round);
   const pool = computeBallPool(round.jackpotInNanotons, round.newBetsNanotons);
+  const historyItem = ball.history.find((h) => h.roundId === roundProp.id) ?? null;
 
   useEffect(() => {
     notifiedRef.current = false;
     flowStartedRef.current = false;
+    animationDoneRef.current = false;
+    pendingHistoryRef.current = null;
+    if (resolveTimerRef.current !== null) {
+      window.clearTimeout(resolveTimerRef.current);
+      resolveTimerRef.current = null;
+    }
     setPhase('betting');
     setWinningSector(null);
-  }, [round.id]);
+    setTrackedRound(roundProp);
+  }, [roundProp.id]);
+
+  useEffect(() => {
+    if (!ball.live) return;
+    const poll = window.setInterval(() => {
+      void loadRound(roundProp.id).then(setTrackedRound).catch(() => undefined);
+    }, 400);
+    return () => window.clearInterval(poll);
+  }, [ball.live, loadRound, roundProp.id]);
 
   useEffect(() => {
     const publish = (item: BallHistoryItem) => {
@@ -62,37 +87,59 @@ export function BallSpinScreen({
       onSettledRef.current(item);
     };
 
-    if (round.status === 'settled') {
-      const hist = getDemoBallSnapshot().history.find(
-        (h) => h.roundId === round.id,
-      );
-      if (hist) {
-        setWinningSector(hist.winningSector);
-        setPhase('resolved');
-        publish(hist);
-      }
+    const resolvedHistory =
+      historyItem ??
+      (round.status === 'settled' && !ball.live
+        ? getDemoBallSnapshot().history.find((h) => h.roundId === round.id) ?? null
+        : null);
+
+    if (resolvedHistory) {
+      pendingHistoryRef.current = resolvedHistory;
+    }
+
+    if (resolvedHistory && !flowStartedRef.current && (round.status === 'settled' || !ball.live)) {
+      if (resolvedHistory.winningSector) setWinningSector(resolvedHistory.winningSector);
+      setPhase('resolved');
+      animationDoneRef.current = true;
+      publish(resolvedHistory);
+      return;
+    }
+
+    if (resolvedHistory && animationDoneRef.current) {
+      publish(resolvedHistory);
       return;
     }
 
     if (round.status === 'locked') {
-      demoStartBallSpinning();
+      if (!ball.live) demoStartBallSpinning();
       return;
     }
 
-    if (round.status !== 'running' || flowStartedRef.current) return;
+    if ((round.status !== 'running' && round.status !== 'settled' && round.status !== 'settling') || flowStartedRef.current) {
+      return;
+    }
+
+    const peek = ball.live
+      ? round.fairness.winningSector ?? resolvedHistory?.winningSector ?? null
+      : demoPeekBallWinningSector(round.id);
+    if (!peek) return;
 
     flowStartedRef.current = true;
-    const peek = demoPeekBallWinningSector(round.id);
     setWinningSector(null);
     setPhase('spinning');
 
-    const resolveTimer = window.setTimeout(() => {
+    resolveTimerRef.current = window.setTimeout(() => {
+      resolveTimerRef.current = null;
       setWinningSector(peek);
       setPhase('resolved');
     }, SPIN_FREE_MS);
-
-    return () => window.clearTimeout(resolveTimer);
-  }, [round.id, round.status]);
+  }, [
+    ball.live,
+    historyItem?.id,
+    round.fairness.winningSector,
+    round.id,
+    round.status,
+  ]);
 
   const holdTimerRef = useRef<number | null>(null);
 
@@ -101,16 +148,32 @@ export function BallSpinScreen({
       if (holdTimerRef.current !== null) {
         window.clearTimeout(holdTimerRef.current);
       }
+      if (resolveTimerRef.current !== null) {
+        window.clearTimeout(resolveTimerRef.current);
+      }
     },
     [],
   );
 
   const handleRevealComplete = () => {
     if (notifiedRef.current) return;
+    animationDoneRef.current = true;
     triggerHaptic('medium');
     holdTimerRef.current = window.setTimeout(() => {
       holdTimerRef.current = null;
       if (notifiedRef.current) return;
+      if (ball.live) {
+        const pending = pendingHistoryRef.current;
+        if (pending) {
+          notifiedRef.current = true;
+          onSettledRef.current(pending);
+          return;
+        }
+        void loadRound(roundProp.id)
+          .then(() => undefined)
+          .catch(() => undefined);
+        return;
+      }
       const result = demoSettleBallRound();
       if (result.ok && result.data.historyItem) {
         notifiedRef.current = true;
@@ -119,7 +182,8 @@ export function BallSpinScreen({
     }, REVEAL_HOLD_MS);
   };
 
-  const alreadySettled = round.status === 'settled';
+  const alreadySettled =
+    !flowStartedRef.current && (round.status === 'settled' || Boolean(historyItem));
 
   return (
     <div className="mx-auto flex w-full max-w-[430px] flex-col gap-4 px-4 pt-3 pb-4">

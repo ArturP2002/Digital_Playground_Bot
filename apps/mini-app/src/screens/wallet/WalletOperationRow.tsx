@@ -1,8 +1,8 @@
 import { ArrowUpRight, History, Lock, Plus } from 'lucide-react';
-import {
-  type WalletOperation,
-  type WalletOperationKind,
-  type WalletOperationStatus,
+import type {
+  WalletOperation,
+  WalletOperationKind,
+  WalletOperationStatus,
 } from '../../data/demoWallet';
 import { formatTonLabel } from '../../lib/nanotons';
 import { StatusBadge, type StatusBadgeTone } from '../../components/ui';

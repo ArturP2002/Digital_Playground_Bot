@@ -11,12 +11,23 @@ import {
   adminUserRoles,
   adminUsers,
   cosmetics,
+  gameRulesVersions,
+  jackpotAccounts,
   ledgerAccounts,
   platformSettings,
   spkPackages,
   spkWallets,
+  tonLedgerAccounts,
   users,
 } from './schema';
+import {
+  TON_BALL_JACKPOT_CODE,
+  TON_MARKETPLACE_ESCROW_CODE,
+  TON_NETWORK_FEES_CODE,
+  TON_PENDING_EXTERNAL_CODE,
+  TON_PLATFORM_FEE_CODE,
+  TON_PLATFORM_TREASURY_CODE,
+} from '../ton/ton.constants';
 
 export const SPK_LIABILITY_ACCOUNT_CODE = 'SPK.liability';
 
@@ -69,9 +80,35 @@ const SETTINGS_SEED: Array<{ key: string; value: unknown }> = [
   { key: 'spk.refund_policy', value: { allow_negative_balance: false, on_spent: 'requires_review' } },
   { key: 'spk.admin_adjust_second_confirm_threshold', value: 5000 },
   { key: 'game_fee_bps', value: 400 },
+  { key: 'wallet.min_deposit_nanotons', value: '1000000000' },
+  { key: 'wallet.min_withdraw_nanotons', value: '1000000000' },
+  { key: 'wallet.deposit_ttl_sec', value: 1800 },
+  { key: 'wallet.withdraw_network_fee_nanotons', value: '0' },
   { key: 'games.rocket.maintenance', value: { enabled: false, stop_new_rounds: false, reason: null } },
   { key: 'games.duel.maintenance', value: { enabled: false, stop_new_rounds: false, reason: null } },
   { key: 'games.ball.maintenance', value: { enabled: false, stop_new_rounds: false, reason: null } },
+  { key: 'duel.min_stake_nanotons', value: '1000000000' },
+  { key: 'duel.wait_timeout_sec', value: 600 },
+  { key: 'duel.confirm_timeout_sec', value: 120 },
+  { key: 'duel.running_ms', value: 3200 },
+  { key: 'rocket.min_stake_nanotons', value: '1000000000' },
+  { key: 'rocket.min_players', value: 3 },
+  { key: 'rocket.wait_timeout_sec', value: 120 },
+  { key: 'rocket.lock_delay_ms', value: 8000 },
+  { key: 'rocket.crash_min_ms', value: 1800 },
+  { key: 'rocket.crash_max_ms', value: 9000 },
+  { key: 'ball.min_stake_per_sector_nanotons', value: '1000000000' },
+  { key: 'ball.min_players', value: 2 },
+  { key: 'ball.wait_timeout_sec', value: 120 },
+  { key: 'ball.lock_delay_ms', value: 8000 },
+  { key: 'ball.spin_ms', value: 3200 },
+  { key: 'marketplace_fee_bps', value: 0 },
+  { key: 'auction_fee_bps', value: 0 },
+  { key: 'gifts.min_listing_nanotons', value: '1000000000' },
+  { key: 'gifts.offer_ttl_sec', value: 86400 },
+  { key: 'gifts.deposit_ttl_sec', value: 86400 },
+  { key: 'gifts.auction_default_hours', value: 24 },
+  { key: 'gift_transfer_stars_policy', value: { status: 'tbd', pay_from_platform_reserve: false } },
 ];
 
 const ADMIN_SEED = [
@@ -224,6 +261,21 @@ export async function seedPlatform(db: Database): Promise<void> {
     })
     .onConflictDoNothing({ target: ledgerAccounts.code });
 
+  const tonSystemAccounts = [
+    { code: TON_PENDING_EXTERNAL_CODE, kind: 'pending_external' as const },
+    { code: TON_PLATFORM_TREASURY_CODE, kind: 'platform_treasury' as const },
+    { code: TON_NETWORK_FEES_CODE, kind: 'network_fees' as const },
+    { code: TON_PLATFORM_FEE_CODE, kind: 'platform_fee' as const },
+    { code: TON_BALL_JACKPOT_CODE, kind: 'jackpot_escrow' as const },
+    { code: TON_MARKETPLACE_ESCROW_CODE, kind: 'marketplace_escrow' as const },
+  ];
+  for (const account of tonSystemAccounts) {
+    await db
+      .insert(tonLedgerAccounts)
+      .values({ code: account.code, kind: account.kind, ownerUserId: null })
+      .onConflictDoNothing({ target: tonLedgerAccounts.code });
+  }
+
   for (const role of ROLE_SEED) {
     await db
       .insert(adminRoles)
@@ -288,7 +340,76 @@ export async function seedPlatform(db: Database): Promise<void> {
       });
   }
 
+  await db
+    .insert(gameRulesVersions)
+    .values({
+      game: 'duel',
+      version: 'duel-v1',
+      title: 'Дуэль, версия 1',
+      feeBps: 400,
+      active: true,
+    })
+    .onConflictDoNothing({ target: [gameRulesVersions.game, gameRulesVersions.version] });
+
+  await db
+    .insert(gameRulesVersions)
+    .values({
+      game: 'rocket',
+      version: 'rocket-v1',
+      title: 'Ракета, версия 1',
+      feeBps: 400,
+      active: true,
+    })
+    .onConflictDoNothing({ target: [gameRulesVersions.game, gameRulesVersions.version] });
+  await db
+    .insert(gameRulesVersions)
+    .values({
+      game: 'ball',
+      version: 'ball-v1',
+      title: 'Игра с шаром, версия 1',
+      feeBps: 400,
+      active: true,
+    })
+    .onConflictDoNothing({ target: [gameRulesVersions.game, gameRulesVersions.version] });
+
+  const [jackpotAccount] = await db
+    .select()
+    .from(tonLedgerAccounts)
+    .where(eq(tonLedgerAccounts.code, TON_BALL_JACKPOT_CODE))
+    .limit(1);
+  if (jackpotAccount) {
+    await db
+      .insert(jackpotAccounts)
+      .values({
+        game: 'ball',
+        escrowAccountId: jackpotAccount.id,
+        balanceNanotons: 0n,
+      })
+      .onConflictDoNothing({ target: jackpotAccounts.game });
+  }
+
   await seedAdminUsers(db);
+}
+
+/** Local/dev: пустой NODE_ENV, development или test. */
+export function isLocalDevEnv(env: NodeJS.ProcessEnv = process.env): boolean {
+  const nodeEnv = env.NODE_ENV?.trim().toLowerCase() ?? '';
+  return nodeEnv === '' || nodeEnv === 'development' || nodeEnv === 'test';
+}
+
+/** Demo-данные админки: только local/dev и только по явному флагу. */
+export function shouldSeedDemo(env: NodeJS.ProcessEnv = process.env): boolean {
+  if (!isLocalDevEnv(env)) {
+    return false;
+  }
+  const flag = env.SEED_DEMO?.trim().toLowerCase();
+  return flag === '1' || flag === 'true' || flag === 'yes';
+}
+
+export async function seedDemo(db: Database, env: NodeJS.ProcessEnv = process.env): Promise<void> {
+  if (!isLocalDevEnv(env)) {
+    throw new Error('Demo seed разрешён только в local/dev');
+  }
   await seedAdminReadModels(db);
 }
 

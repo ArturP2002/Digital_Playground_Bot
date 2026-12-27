@@ -1,5 +1,5 @@
 import { ArrowUpRight, Gamepad2, Gift, Shield, Wallet } from 'lucide-react';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import {
   GlassCard,
   PrimaryButton,
@@ -8,12 +8,15 @@ import {
   StatusBadge,
 } from '../../components/ui';
 import {
-  getNotificationById,
-  markNotificationRead,
-  useDemoNotifications,
   type NotificationDeepLink,
   type NotificationKind,
 } from '../../data/demoNotifications';
+import {
+  ensureLiveNotification,
+  getAppNotificationById,
+  markAppNotificationRead,
+  useAppNotifications,
+} from '../../data/liveNotifications';
 import { triggerHaptic } from '../../lib/telegram';
 
 export interface NotificationDetailScreenProps {
@@ -37,15 +40,33 @@ export function NotificationDetailScreen({
   onBack,
   onFollowLink,
 }: NotificationDetailScreenProps) {
-  const snapshot = useDemoNotifications();
-  const item = getNotificationById(notificationId, snapshot);
+  const snapshot = useAppNotifications();
+  const item = getAppNotificationById(notificationId, snapshot.items);
+  const [detailError, setDetailError] = useState<string | null>(null);
 
   useEffect(() => {
-    const current = getNotificationById(notificationId);
+    const current = getAppNotificationById(notificationId, snapshot.items);
     if (current && !current.read) {
-      markNotificationRead(current.id);
+      void markAppNotificationRead(current.id).catch(() => undefined);
     }
-  }, [notificationId]);
+  }, [notificationId, snapshot.items]);
+
+  useEffect(() => {
+    if (!snapshot.live || item) return;
+    let cancelled = false;
+    void ensureLiveNotification(notificationId)
+      .then(() => {
+        if (!cancelled) setDetailError(null);
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) {
+          setDetailError(error instanceof Error ? error.message : 'Уведомление не найдено');
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [snapshot.live, item, notificationId]);
 
   if (!item) {
     return (
@@ -53,7 +74,7 @@ export function NotificationDetailScreen({
         <ScreenHeader title="Уведомление" onBack={onBack} />
         <GlassCard>
           <p className="text-[14px] font-semibold text-[#ADB2D5]">
-            Уведомление не найдено
+            {detailError ?? (snapshot.live ? 'Загрузка уведомления...' : 'Уведомление не найдено')}
           </p>
         </GlassCard>
       </div>
@@ -102,7 +123,7 @@ export function NotificationDetailScreen({
         <div className="min-w-0">
           <p className="text-[11px] font-semibold text-[#ADB2D5]">Источник</p>
           <p className="text-[13px] font-bold text-[#F8F9FF]">
-            {KIND_LABEL[item.kind]} · демо-очередь
+            {KIND_LABEL[item.kind]} · {snapshot.live ? 'сервер' : 'демо-очередь'}
           </p>
         </div>
       </GlassCard>

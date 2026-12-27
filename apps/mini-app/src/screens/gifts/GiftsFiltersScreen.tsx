@@ -8,10 +8,10 @@ import {
   listCatalogListings,
   resetGiftFilters,
   setGiftFilters,
-  useDemoGifts,
+  useGiftsMarket,
   type GiftRarity,
   type GiftSort,
-} from '../../data/demoGifts';
+} from '../../data/giftsMarket';
 import {
   demoTonLiteralToNanotons,
   formatNanotons,
@@ -44,7 +44,7 @@ const SORTS: Array<{ id: GiftSort; label: string }> = [
  * Экран 30: фильтры и сортировка каталога.
  */
 export function GiftsFiltersScreen({ onBack, onApply }: GiftsFiltersScreenProps) {
-  const giftsState = useDemoGifts();
+  const giftsState = useGiftsMarket();
   const { filters } = giftsState;
   const matchCount = listCatalogListings(giftsState).length;
 

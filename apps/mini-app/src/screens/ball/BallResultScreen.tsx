@@ -39,21 +39,25 @@ export function BallResultScreen({
 }: BallResultScreenProps) {
   const won = historyItem.outcome === 'win';
   const carry = historyItem.outcome === 'carry';
+  const refund = historyItem.outcome === 'refund';
+  const secretSeed = historyItem.secretSeed ?? round?.fairness.secretSeed ?? null;
+  const winningSector = historyItem.winningSector ?? round?.fairness.winningSector ?? null;
+  const commitHash = historyItem.commitHash || round?.fairness.commitHash || '';
 
   return (
     <div className="mx-auto flex w-full max-w-[430px] flex-col gap-4 px-4 pt-3 pb-4">
       <ScreenHeader
-        title={carry ? 'Джекпот перенесён' : 'Результат'}
+        title={carry ? 'Джекпот перенесён' : refund ? 'Возврат ставки' : 'Результат'}
         onBack={onBackToLobby}
       />
 
       <GlassCard
-        variant={won ? 'cyan' : carry ? 'purple' : 'magenta'}
+        variant={won ? 'cyan' : carry || refund ? 'purple' : 'magenta'}
         className="text-center"
         style={{
           background: won
             ? 'linear-gradient(160deg, rgba(36, 229, 181, 0.18), rgba(23, 27, 62, 0.95))'
-            : carry
+            : carry || refund
               ? 'linear-gradient(160deg, rgba(122, 77, 255, 0.2), rgba(23, 27, 62, 0.95))'
               : 'linear-gradient(160deg, rgba(255, 77, 126, 0.16), rgba(23, 27, 62, 0.95))',
         }}
@@ -63,6 +67,8 @@ export function BallResultScreen({
             <CheckCircle2 className="h-12 w-12 text-[#24E5B5]" />
           ) : carry ? (
             <Sparkles className="h-12 w-12 text-[#AEE1FF]" />
+          ) : refund ? (
+            <RotateCcw className="h-12 w-12 text-[#AEE1FF]" />
           ) : (
             <XCircle className="h-12 w-12 text-[#FF4D7E]" />
           )}
@@ -72,25 +78,32 @@ export function BallResultScreen({
             ? 'Победа!'
             : carry
               ? 'Никто не угадал'
-              : 'Сектор не ваш'}
+              : refund
+                ? 'Возврат ставки'
+                : 'Сектор не ваш'}
         </h2>
         <p className="mt-1 text-[13px] text-[#ADB2D5]">
-          Выпал сектор {historyItem.winningSector}
-          {carry
-            ? ' · весь приз уходит в джекпот следующего раунда'
-            : won
-              ? ' · доля призового фонда по вашей ставке на сектор'
-              : ' · ставка списана'}
+          {refund
+            ? 'Раунд отменён до вращения · новые ставки возвращены, джекпот сохранён'
+            : `Выпал сектор ${historyItem.winningSector ?? '—'}${
+                carry
+                  ? ' · весь приз уходит в джекпот следующего раунда'
+                  : won
+                    ? ' · доля призового фонда по вашей ставке на сектор'
+                    : ' · ставка списана'
+              }`}
         </p>
-        <div className="mt-3 flex justify-center">
-          <SectorChip sector={historyItem.winningSector} selected />
-        </div>
+        {historyItem.winningSector ? (
+          <div className="mt-3 flex justify-center">
+            <SectorChip sector={historyItem.winningSector} selected />
+          </div>
+        ) : null}
         <p
           className={[
             'mt-3 dp-tabular text-[28px] font-black',
             won
               ? 'text-[#24E5B5]'
-              : carry
+              : carry || refund
                 ? 'text-[#AEE1FF]'
                 : 'text-[#FF4D7E]',
           ].join(' ')}
@@ -99,24 +112,28 @@ export function BallResultScreen({
             ? `+${formatTonLabel(historyItem.payoutNanotons)}`
             : carry
               ? formatTonLabel(historyItem.jackpotOutNanotons)
-              : formatTonLabel(-historyItem.selfStakeNanotons)}
+              : refund
+                ? formatTonLabel(historyItem.payoutNanotons)
+                : formatTonLabel(-historyItem.selfStakeNanotons)}
         </p>
         <div className="mt-3 flex justify-center">
           <StatusBadge
-            tone={won ? 'success' : carry ? 'info' : 'failed'}
+            tone={won ? 'success' : carry || refund ? 'info' : 'failed'}
             label={
               won
                 ? 'Выплата'
                 : carry
                   ? 'Банк джекпота'
-                  : 'Ставка списана'
+                  : refund
+                    ? 'Возврат'
+                    : 'Ставка списана'
             }
           />
         </div>
       </GlassCard>
 
       <GlassCard>
-        <Row label="Выпавший сектор" value={String(historyItem.winningSector)} />
+        <Row label="Выпавший сектор" value={refund ? '—' : String(historyItem.winningSector ?? '—')} />
         <Row
           label="Ваши сектора"
           value={historyItem.selfSectors.join(', ')}
@@ -153,15 +170,14 @@ export function BallResultScreen({
         />
       </GlassCard>
 
-      {round?.fairness.secretSeed ? (
+      {secretSeed ? (
         <GlassCard className="!py-3">
           <p className="text-[12px] font-bold text-[#F8F9FF]">Честность (раскрытие)</p>
           <p className="mt-1 break-all font-mono text-[10px] text-[#AEE1FF]">
-            секрет: {round.fairness.secretSeed}
+            секрет: {secretSeed}
           </p>
           <p className="mt-1 break-all font-mono text-[10px] text-[#ADB2D5]">
-            сектор: {round.fairness.winningSector} · контрольная сумма фиксации:{' '}
-            {round.fairness.commitHash}
+            сектор: {winningSector ?? '—'} · контрольная сумма фиксации: {commitHash}
           </p>
         </GlassCard>
       ) : null}

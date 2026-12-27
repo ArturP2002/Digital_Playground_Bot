@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { and, eq } from 'drizzle-orm';
 import { ApiException } from '../common/api';
 import type { Database } from '../db/client';
@@ -7,6 +7,7 @@ import { cosmetics, ledgerTransactions, userCosmetics, userEquipment } from '../
 import type { DbTransaction } from '../db/tx';
 import { SpkLedgerService } from '../spk/ledger.service';
 import { COSMETIC_SLOTS, isCosmeticSlot, type CosmeticSlot } from '../spk/spk.constants';
+import { NotificationsService } from '../notifications/notifications.service';
 
 type CosmeticRow = typeof cosmetics.$inferSelect;
 
@@ -15,6 +16,7 @@ export class CosmeticsService {
   constructor(
     @Inject(DATABASE) private readonly db: Database,
     @Inject(SpkLedgerService) private readonly ledger: SpkLedgerService,
+    @Optional() @Inject(NotificationsService) private readonly notifications?: NotificationsService,
   ) {}
 
   async listCatalog(userId: string, slotRaw?: string) {
@@ -135,6 +137,18 @@ export class CosmeticsService {
             purchaseTransactionId: transactionId,
           })
           .returning();
+
+        await this.notifications?.enqueue(tx, {
+          userId,
+          kind: 'system',
+          title: 'Улучшение куплено',
+          preview: `${item.title} · ${item.priceSpk} SPK`,
+          body: `Предмет «${item.title}» добавлен в инвентарь SPARK. Покупка списывает только SPARK, без TON.`,
+          businessRef: `notify:cosmetic:${userId}:${item.id}`,
+          deepLink: { type: 'spark' },
+          metaLabel: `${item.priceSpk} SPK`,
+          sendDm: false,
+        });
 
         return {
           item: {

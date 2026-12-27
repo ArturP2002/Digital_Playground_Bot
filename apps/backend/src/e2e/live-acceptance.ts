@@ -11,6 +11,7 @@ import { decryptSecret, generateTotp } from '../admin/admin-crypto';
 import { signTelegramInitData } from '../auth/telegram-init-data';
 import { createDb } from '../db/client';
 import { adminUsers } from '../db/schema';
+import { HttpTelegramStarsClient } from '../stars/telegram-stars.client';
 
 dotenv.config({ path: path.resolve(__dirname, '../../../../.env') });
 dotenv.config();
@@ -86,6 +87,12 @@ async function main() {
 
   const walletBefore = await getJson<{ balance: number }>('/v1/spk/wallet', session.token);
   note('invoice_no_credit', walletBefore.balance === 0, `баланс после invoice: ${walletBefore.balance}`);
+  const notesBefore = await getJson<Array<{ title: string }>>('/v1/notifications', session.token);
+  note(
+    'invoice_no_notification',
+    !notesBefore.some((row) => row.title === 'SPARK начислены'),
+    `уведомлений после invoice: ${notesBefore.length}`,
+  );
 
   await postJson(
     '/v1/internal/stars/pre-checkout',
@@ -131,14 +138,56 @@ async function main() {
   );
   const walletPaid = await getJson<{ balance: number }>('/v1/spk/wallet', session.token);
   note('credit_once', paid.credited && replay.replayed && walletPaid.balance === starter.spk_amount, `баланс ${walletPaid.balance}`);
+  const notesPaid = await getJson<Array<{ title: string }>>('/v1/notifications', session.token);
+  const sparkNotes = notesPaid.filter((row) => row.title === 'SPARK начислены');
+  note('spark_notification', sparkNotes.length === 1, `SPARK notifications: ${sparkNotes.length}`);
+
+  try {
+    const telegram = new HttpTelegramStarsClient();
+    const transactions = await telegram.getStarTransactions(0, 5);
+    note('star_transactions', Array.isArray(transactions), `getStarTransactions: ${transactions.length}`);
+  } catch (error) {
+    note('star_transactions', false, error instanceof Error ? error.message : String(error));
+  }
 
   if (ADMIN_PASSWORD) {
     try {
       const adminToken = await loginAdmin();
       const adminOrder = await getJson<{ status: string }>(`/v1/admin/stars/orders/${order.id}`, adminToken);
       note('admin_order', adminOrder.status === 'paid', `admin status ${adminOrder.status}`);
+      const opsErrors = await getJson<{ outbox: unknown[] }>('/v1/admin/ops/errors', adminToken);
+      note('admin_ops_errors', Array.isArray(opsErrors.outbox), `outbox errors: ${opsErrors.outbox.length}`);
+      const rounds = await getJson<Array<{ id: string }>>('/v1/admin/games/rounds?limit=1', adminToken);
+      if (rounds[0]) {
+        const round = await getJson<{ can_assign_winner: boolean }>(
+          `/v1/admin/games/rounds/${rounds[0].id}`,
+          adminToken,
+        );
+        note('admin_round_investigation', round.can_assign_winner === false, `round ${rounds[0].id}`);
+      } else {
+        note('admin_round_investigation', true, 'живых раундов пока нет');
+      }
+      const tonOps = await getJson<Array<{ id: string }>>('/v1/admin/finance/ton/operations?limit=1', adminToken);
+      if (tonOps[0]) {
+        const ton = await getJson<{ can_mark_paid: boolean }>(
+          `/v1/admin/finance/ton/operations/${tonOps[0].id}`,
+          adminToken,
+        );
+        note('admin_ton_investigation', ton.can_mark_paid === false, `operation ${tonOps[0].id}`);
+      } else {
+        note('admin_ton_investigation', true, 'живых TON-операций пока нет');
+      }
+      const gifts = await getJson<Array<{ id: string }>>('/v1/admin/gifts?limit=1', adminToken);
+      if (gifts[0]) {
+        const gift = await getJson<{ can_simulate_transfer: boolean }>(`/v1/admin/gifts/${gifts[0].id}`, adminToken);
+        note('admin_gift_investigation', gift.can_simulate_transfer === false, `gift ${gifts[0].id}`);
+      } else {
+        note('admin_gift_investigation', true, 'живых подарков пока нет');
+      }
     } catch (error) {
-      note('admin_order', false, error instanceof Error ? error.message : String(error));
+      const detail = error instanceof Error ? error.message : String(error);
+      note('admin_order', false, detail);
+      note('admin_ops_errors', false, detail);
     }
   } else {
     note('admin_order', false, 'ADMIN_SEED_PASSWORD не задан');
@@ -147,7 +196,7 @@ async function main() {
   note(
     'manual_telegram_pay',
     true,
-    'Нажатие Pay в клиенте Telegram на этом прогоне не выполнялось: бот и HTTPS-туннель нужно поднять отдельно.',
+    'Нажатие Pay в клиенте Telegram остаётся ручным шагом: бот и HTTPS Mini App должны быть открыты в Telegram.',
   );
 
   printSummary(checks);

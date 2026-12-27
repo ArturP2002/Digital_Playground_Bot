@@ -9,15 +9,16 @@ import {
   VisualAsset,
 } from '../../components/ui';
 import {
-  demoBuyListing,
   getGiftById,
   getListingById,
   giftErrorMessage,
   MARKETPLACE_FEE_LABEL,
+  marketBuyListing,
   RARITY_LABELS,
-  useDemoGifts,
-} from '../../data/demoGifts';
+  useGiftsMarket,
+} from '../../data/giftsMarket';
 import { useDemoWallet } from '../../data/demoWallet';
+import { useLiveWallet } from '../../components/wallet/WalletProvider';
 import { formatNanotons, formatTonLabel } from '../../lib/nanotons';
 import { triggerHaptic } from '../../lib/telegram';
 
@@ -41,8 +42,12 @@ export function GiftBuyScreen({
   onGoWallet,
   onContinueShopping,
 }: GiftBuyScreenProps) {
-  const giftsState = useDemoGifts();
-  const wallet = useDemoWallet();
+  const giftsState = useGiftsMarket();
+  const demoWallet = useDemoWallet();
+  const liveWallet = useLiveWallet();
+  const wallet = liveWallet.live
+    ? { availableNanotons: liveWallet.availableNanotons }
+    : demoWallet;
   const listing = getListingById(listingId, giftsState);
   const gift = listing ? getGiftById(listing.giftId, giftsState) : undefined;
   const [phase, setPhase] = useState<BuyPhase>('confirm');
@@ -82,9 +87,7 @@ export function GiftBuyScreen({
     submittingRef.current = true;
     setPhase('pending');
     setErrorHint(null);
-    timerRef.current = window.setTimeout(() => {
-      timerRef.current = null;
-      const result = demoBuyListing(listingId);
+    void marketBuyListing(listingId).then((result) => {
       submittingRef.current = false;
       if (!result.ok) {
         triggerHaptic('light');
@@ -98,7 +101,8 @@ export function GiftBuyScreen({
       }
       triggerHaptic('medium');
       setPhase('success');
-    }, 900);
+      if (liveWallet.live) void liveWallet.refresh();
+    });
   };
 
   return (

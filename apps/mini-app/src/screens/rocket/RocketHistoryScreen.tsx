@@ -1,13 +1,13 @@
 import { Shield } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   GlassCard,
   ScreenHeader,
   StatusBadge,
 } from '../../components/ui';
+import { useRocketSession } from '../../components/rocket/RocketProvider';
 import {
-  getRocketFairness,
-  useDemoRocket,
+  type RocketFairness,
   type RocketHistoryItem,
 } from '../../data/demoRocket';
 import { formatTonLabel } from '../../lib/nanotons';
@@ -22,10 +22,17 @@ export interface RocketHistoryScreenProps {
  * Экраны 11–12: история ракеты + commit-reveal fairness.
  */
 export function RocketHistoryScreen({ onBack }: RocketHistoryScreenProps) {
-  const { history } = useDemoRocket();
+  const { history, fairnessFor } = useRocketSession();
   const [fairnessRoundId, setFairnessRoundId] = useState<string | null>(null);
+  const [fairness, setFairness] = useState<RocketFairness | null>(null);
 
-  const fairness = fairnessRoundId ? getRocketFairness(fairnessRoundId) : null;
+  useEffect(() => {
+    if (!fairnessRoundId) {
+      setFairness(null);
+      return;
+    }
+    void fairnessFor(fairnessRoundId).then(setFairness);
+  }, [fairnessFor, fairnessRoundId]);
   const fairnessItem = fairnessRoundId
     ? history.find((h) => h.roundId === fairnessRoundId)
     : null;
@@ -129,10 +136,13 @@ function HistoryRow({
             </span>
           </div>
           <p className="mt-2 text-[14px] font-extrabold text-[#F8F9FF]">
-            Остановка {formatMultiplierMilli(item.crashMultiplierMilli)}
-            {item.cashedOut && item.cashoutMultiplierMilli
-              ? ` · вес ${formatMultiplierMilli(item.cashoutMultiplierMilli)}`
-              : ' · без фиксации'}
+            {refund && item.crashElapsedMs == null
+              ? 'Раунд отменён до полёта'
+              : `Остановка ${formatMultiplierMilli(item.crashMultiplierMilli)}${
+                  item.cashedOut && item.cashoutMultiplierMilli
+                    ? ` · вес ${formatMultiplierMilli(item.cashoutMultiplierMilli)}`
+                    : ' · без фиксации'
+                }`}
           </p>
           <p className="mt-0.5 text-[11px] text-[#ADB2D5]">
             Ставка {formatTonLabel(item.selfStakeNanotons)} · банк{' '}

@@ -65,6 +65,9 @@ export interface DuelRoom {
   winnerSide: 'A' | 'B' | null;
   settledAt: string | null;
   createdAt: string;
+  roundId?: string;
+  startParam?: string | null;
+  inviteUrl?: string | null;
 }
 
 export interface DuelHistoryItem {
@@ -84,6 +87,7 @@ export interface DuelHistoryItem {
   roll: number;
   createdAt: string;
   timeLabel: string;
+  roundId?: string;
 }
 
 export type DemoDuelErrorCode =

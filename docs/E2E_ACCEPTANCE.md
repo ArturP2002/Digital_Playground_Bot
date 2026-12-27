@@ -1,10 +1,10 @@
-# Приёмка SPARK, Stars и Admin Panel
+# Приёмка SPARK, Stars, Admin Panel и уведомлений
 
-Дата прогона: 21.12.2026.
+Дата прогона: 27.12.2026.
 
-Автотесты: `npm test` — 47/47 успешно.
+Автотесты: `npm test` — 115/115 успешно.
 
-Живой стенд: `npm run test:e2e:live` на `http://localhost:3000` — 8/8 успешно. Backend создал реальный Telegram Stars invoice (`https://t.me/$…`). Начисление выполнено через тот же внутренний контракт, которым пользуется бот после `successful_payment`.
+Живой стенд: `npm run test:e2e:live` на `http://localhost:3000` — 15/15 успешно. Backend создал реальный Telegram Stars invoice (`https://t.me/$…`). Начисление выполнено через тот же внутренний контракт, которым пользуется бот после `successful_payment`. `getStarTransactions` вернул живые транзакции бота. После оплаты появилось серверное уведомление `SPARK начислены`. Админка показала заказ `paid`, ошибки outbox и расследование раунда, TON-операции и gift.
 
 ## Автотесты backend
 
@@ -14,6 +14,8 @@
 | Stars: успех, отмена, повтор webhook, неверная сумма, неизвестный заказ | успешно |
 | Stars: два charge на один заказ, оплата после expiry/cancel, refund один раз | успешно |
 | Stars: ошибка БД после платежа, reconcile, `/paysupport` | успешно |
+| Notifications: список, mark-read, SPARK только после `successful_payment` | успешно |
+| Outbox: retry временной ошибки Telegram и остановка при блокировке бота | успешно |
 | Admin RBAC `401/403`, TOTP Finance | успешно |
 | HTTP-сценарии А–Д | успешно |
 
@@ -27,27 +29,28 @@
 | **Г** | Повторный `successful_payment` с тем же `telegram_payment_charge_id` не начисляет второй раз | успешно |
 | **Д** | Refund один раз, `refund_reversal` в истории, баланс `≥ 0`; при потраченных SPK — `requires_review` | успешно |
 
-Отмена неоплаченного заказа SPARK не начисляет.
+Отмена неоплаченного заказа SPARK не начисляет. Открытие invoice в Mini App без Telegram Pay баланс SPK не меняет.
 
 ## Ручной шаг в Telegram
 
-Полный клиентский путь Mini App → `Telegram.WebApp.openInvoice` → Pay в Telegram на этом прогоне не выполнялся:
+Полный клиентский путь Mini App → `Telegram.WebApp.openInvoice` → Pay в Telegram остаётся ручным шагом: его нельзя закрыть без нажатия Pay в клиенте.
 
-- процесс бота не был запущен;
-- HTTPS-туннель Mini App не был поднят (`127.0.0.1:4040` недоступен);
-- `MINI_APP_URL` в локальном `.env` указывает на прежний ngrok-хост.
+На этом прогоне бот `@DigitalPlaygroundGameBot` запущен, HTTPS Mini App доступен. В локальном браузере Mini App создал заказ Ultra / 1 Star, показал ожидание оплаты и после отмены оставил баланс `0 SPK`.
 
-Чтобы закрыть ручной шаг:
+Ранее, 24.12.2026, живая оплата 1 Star в Telegram уже зачисляла пакет Ultra / 1500 SPK только после `successful_payment`.
+
+Чтобы повторить ручной шаг:
 
 1. `npm run infra:up && npm run db:migrate`
 2. `npm run dev:backend && npm run dev:mini-app && npm run dev:bot`
-3. Поднять HTTPS на порт `5173`, записать URL в `MINI_APP_URL`, перезапустить бота
+3. Поднять HTTPS на порт Mini App, записать URL в `MINI_APP_URL`, перезапустить бота
 4. В Telegram открыть Mini App → SPARK → купить пакет → оплатить Stars
-5. Убедиться, что баланс вырос только после оплаты, заказ виден в админке как `paid`
+5. Убедиться, что баланс вырос только после оплаты, заказ виден в админке как `paid`, в центре уведомлений появилось `SPARK начислены`
 
 Закрытие окна оплаты без Pay не должно менять баланс.
 
 ## Известные ограничения прогона
 
-- Игры, TON и Gifts в Mini App остаются demo; админка показывает read-model.
+- Локальный браузер без `initData` оставляет игры, Gifts, кошелёк и уведомления в demo. После Telegram-сессии Mini App читает сервер.
 - Live refund Stars на фиктивный `telegram_payment_charge_id` не вызывался: Telegram отклонил бы неизвестный charge. Refund покрыт автотестами с подменой клиента Telegram.
+- Исходящие DM тестовым пользователям, которые не открывали бота, получают `chat not found` и остаются в retry, пока не исчерпан лимит попыток. `blocked` ставится только при реальной блокировке бота или деактивации аккаунта.
